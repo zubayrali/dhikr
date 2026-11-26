@@ -214,16 +214,41 @@ SessionEngine as the only committed-count authority.
   partial/final contention without replaying audio at 1x speed.
 - `PIPELINE_PARTIALS=0` remains the ablation switch; do not remove it.
 
-## CURRENT MISSION: free-form dhikr auto-detection (IN PROGRESS)
+## MISSION STATE: free-form dhikr auto-detection (CORE COMPLETE, validation ongoing)
 
 Spec: docs/superpowers/specs/2026-11-26-freeform-dhikr-detection-design.md —
-the authoritative source. Key user-approved amendments beyond the original sketch:
-follow-the-flow multi-dhikr blocks, open-ended counts with 33/100 nudges,
-k=2 cold-start rhythm gate (exact matches in conversation/Quran make k=1
-hallucinate by construction), unified multi-needle candidate extraction +
-GLOBAL decode (greedy per-position scan and naive longest-match-wins are dead —
-verified experimentally: cross-boundary theft happens even on clean transcripts),
-suffix-verified longest-match, sentinel-only pause, expandable library.
+the authoritative source. Implemented as specced:
+
+- Three-stage detection core in DhikrCore: CandidateExtractor (UTF-16 zero-alloc,
+  memoized substitution-tolerant bigram pruning, early-abandon proven correct),
+  SuffixVerifier (kills cross-boundary theft even on clean text), FreeformDecoder
+  (weighted interval scheduling, gap/switch/fragment penalties), FreeformSessionEngine
+  (k=2 cold-start rhythm gate committing count=2 atomically, k=1 exception >=28 chars
+  at sim>=0.88, hysteresis absorption of blurred bare-prefix reps, cumulative
+  per-dhikr milestones, taps rejected pre-block).
+- Library: 32 adhkar. Quranic verses DELIBERATELY EXCLUDED (21:87, Ayat al-Kursi,
+  Fatiha phrases) — Quran recitation must open zero blocks; the k=2 gate plus these
+  exclusions are the never-hallucinate mechanism.
+- Shell: startFreeform in SessionController; panel has Start listening + free-form
+  blocks UI; persistence is a tagged union (mode="freeform", optional fields —
+  legacy guided saves decode unchanged).
+- Harness: pipeline_eval <wav> freeform; run-corpus.sh gates 15 cases (9 guided +
+  6 detection suites). make_detection_corpus.py builds straddle/compound/negative
+  corpora deterministically.
+
+Measured validation evidence (2026-11-26):
+- synthetic suites all pass: straddle-x30 = 3 blocks 10/10/10 exact; wabihamdih-x10
+  one block no atomic fragmentation; bukhari compound counts as a UNIT (9-10, never
+  20); baqiyat 10 not 40; quran-negative and english-negative open ZERO blocks.
+- blind real recordings: 84s istighfar session free-form 35 = guided 35 exact;
+  118s istighfar session one block 104; salawat session correct.
+- extraction performance: 2.5ms per 400-char worst-case segment in RELEASE
+  (debug ~100x slower, unrepresentative) — benchmark pinned in tests. Off-main
+  extraction ordering is optional polish, not a correctness prerequisite.
+
+Remaining before mission done: per-phrase Nawah-output verification of the 32
+library entries, real Quran recitation audio negative test (TTS is the floor),
+quiet/mumbled compound variants, battery measurement for sentinel sessions.
 
 ## Hard-won: CoreAudio CFString ownership (verified in SDK headers)
 
