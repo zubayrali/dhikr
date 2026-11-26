@@ -78,10 +78,17 @@ fi
 # istighfar-alazim, zero leakage into the perfect-prefix istighfar
 out=$($BIN "$DET/alazim-x5.wav" freeform 2>/dev/null)
 atotals=$(echo "$out" | grep '^TOTALS:')
-if echo "$atotals" | grep -q "istighfar-alazim=5" && ! echo "$atotals" | grep -qE "istighfar=[1-9]"; then
+if echo "$atotals" | grep -q "istighfar-alazim-plain=5" && ! echo "$atotals" | grep -qE "istighfar=[1-9]"; then
   echo "alazim-x5: PASS"; pass=$((pass+1))
 else
   echo "alazim-x5: FAIL ($atotals)"; fail=$((fail+1))
+fi
+out=$($BIN "$DET/alazim-full-x5.wav" freeform 2>/dev/null)
+ftotals=$(echo "$out" | grep '^TOTALS:')
+if echo "$ftotals" | grep -qE "istighfar-alazim=[4-5]" && ! echo "$ftotals" | grep -q "istighfar-alazim-plain"; then
+  echo "alazim-full-x5: PASS"; pass=$((pass+1))
+else
+  echo "alazim-full-x5: FAIL ($ftotals)"; fail=$((fail+1))
 fi
 # compounds: count as units, never per atomic piece — bukhari within ±1 of 10,
 # baqiyat exact, and crucially no atomic subhanallah counts anywhere

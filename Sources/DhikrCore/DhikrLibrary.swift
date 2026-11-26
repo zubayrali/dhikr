@@ -96,12 +96,19 @@ public enum DhikrLibrary {
             "سبحان الله وبحمده عدد خلقه",
         ]),
 
-        // istighfar family — variants canonicalize to one id
+        // istighfar family — DELIBERATE alternative forms are separate entries,
+        // never variants: variants are for involuntary orthographic/phonetic
+        // variation of one intended dhikr (salawat spellings), not for forms a
+        // reciter deliberately chooses between. User evidence 2026-11-26:
+        // reciting plain al-azim while the UI showed "wa atubu ilayh" read as
+        // misattribution even though canonicalization worked as designed.
+        // The prefix relationship is safe in BOTH directions: reciting the long
+        // form, suffix verification rejects plain-alazim matches (continuation
+        // و follows); reciting the plain form, the long form can't match (no tail).
+        Dhikr(id: "istighfar-alazim-plain", arabic: "أستغفر الله العظيم",
+              transliteration: "Astaghfirullah al-'Azim", defaultTarget: 100),
         Dhikr(id: "istighfar-alazim", arabic: "أستغفر الله العظيم وأتوب إليه",
-              transliteration: "Astaghfirullahal-'azim wa atubu ilayh", defaultTarget: 100, variants: [
-            "أستغفر الله العظيم",
-            "استغفر الله وأتوب إليه",
-        ]),
+              transliteration: "Astaghfirullahal-'azim wa atubu ilayh", defaultTarget: 100),
         Dhikr(id: "istighfar-long", arabic: "أستغفر الله الذي لا إله إلا هو الحي القيوم وأتوب إليه",
               transliteration: "Astaghfirullahalladhi la ilaha illa huwal-hayyul-qayyum", defaultTarget: 100),
 

@@ -361,6 +361,35 @@ final class FreeformDetectionTests: XCTestCase {
         XCTAssertEqual(engine.blocks.first?.count, 3)
     }
 
+
+    /// The istighfar-alazim family in the REAL library: deliberate alternative
+    /// forms are separate entries. Reciting the plain form must attribute
+    /// entirely to istighfar-alazim-plain; the wa-atubu-ilayh form cannot match
+    /// (its tail is absent).
+    func testAlazimPlainFormAttributesToStandaloneEntry() {
+        let adhkar = DhikrLibrary.adhkar
+        let engine = FreeformSessionEngine(adhkar: adhkar)
+        ingest(engine, text: "أستغفر الله العظيم أستغفر الله العظيم أستغفر الله العظيم", adhkar: adhkar, time: 0)
+        XCTAssertEqual(engine.blocks.count, 1)
+        XCTAssertEqual(engine.blocks.first?.dhikrId, "istighfar-alazim-plain")
+        XCTAssertEqual(engine.blocks.first?.count, 3)
+    }
+
+    /// The reverse direction: reciting the FULL wa-atubu-ilayh form must not
+    /// leak into istighfar-alazim-plain even though the plain form is a perfect
+    /// prefix of every rep — suffix verification rejects each plain match
+    /// because و (of وأتوب) continues the Arabic.
+    func testAlazimFullFormDoesNotLeakIntoPlain() {
+        let adhkar = DhikrLibrary.adhkar
+        let engine = FreeformSessionEngine(adhkar: adhkar)
+        ingest(engine, text: "أستغفر الله العظيم وأتوب إليه أستغفر الله العظيم وأتوب إليه أستغفر الله العظيم وأتوب إليه",
+               adhkar: adhkar, time: 0)
+        XCTAssertEqual(engine.blocks.count, 1)
+        XCTAssertEqual(engine.blocks.first?.dhikrId, "istighfar-alazim")
+        XCTAssertEqual(engine.blocks.first?.count, 3)
+        XCTAssertFalse(engine.blocks.contains { $0.dhikrId == "istighfar-alazim-plain" })
+    }
+
     // MARK: - normalization
 
     func testHamzaStripped() {

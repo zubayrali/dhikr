@@ -83,6 +83,7 @@ for key, text in {
     "bukhari": "سبحان الله وبحمده سبحان الله العظيم",
     "baqiyat": "سبحان الله والحمد لله ولا إله إلا الله والله أكبر",
     "alazim": "أستغفر الله العظيم",
+    "alazimfull": "أستغفر الله العظيم وأتوب إليه",
 }.items():
     refs[key] = trim(load(tts(text, f"ref-{key}")))
 
@@ -93,6 +94,8 @@ write("baqiyat-x10", chain([(refs["baqiyat"], 10)]))
 # family-variant collision: every rep contains perfect-prefix istighfar, yet all
 # attribution must land on istighfar-alazim — suffix verification's live-fire case
 write("alazim-x5", chain([(refs["alazim"], 5)]))
+# reverse direction: full-form reps must not leak into the plain prefix entry
+write("alazim-full-x5", chain([(refs["alazimfull"], 5)]))
 
 # negatives: continuous TTS of quranic recitation text + english
 quran = ("بسم الله الرحمن الرحيم الحمد لله رب العالمين الرحمن الرحيم مالك يوم الدين "
