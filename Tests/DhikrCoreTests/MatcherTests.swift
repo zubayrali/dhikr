@@ -28,7 +28,7 @@ final class NormalizeTests: XCTestCase {
 
 final class MatcherTests: XCTestCase {
 
-    let subhanallah = ArabicNormalize.compact("سبحان الله")  // سبحانالله (10 chars)
+    let subhanallah = ArabicNormalize.compact("سبحان الله")  // سبحانالله (9 chars)
 
     func testExactCounting() {
         let transcript = ArabicNormalize.compact("سبحان الله سبحان الله سبحان الله")
@@ -44,15 +44,19 @@ final class MatcherTests: XCTestCase {
         XCTAssertEqual(matches.count, 2)
     }
 
-    func testFuzzySingleSubstitution() {
-        // one character wrong in one repetition of three
-        var text = "سبحانالله" + "سبحاناللة".replacingOccurrences(of: "ة", with: "ه") + "سبحانالله"
-        // note: after normalize the ة already became ه in both target and text,
-        // so construct a genuine error instead:
-        text = "سبحانالله" + "سبحاناللـ"  // last char wrong/dropped
-        let transcript = ArabicNormalize.compact(text + "سبحانالله")
+    func testFuzzyMiddleDeletion() {
+        // middle rep missing its final ه — a deletion, not noise: all three reps
+        // must match, contiguously, with exactly the middle one fuzzy
+        let transcript = "سبحانالله" + "سبحانالل" + "سبحانالله"
         let matches = DhikrMatcher.findMatches(compactTranscript: transcript, compactTarget: subhanallah)
-        XCTAssertGreaterThanOrEqual(matches.count, 2, "at least the two clean reps must match")
+        XCTAssertEqual(matches.count, 3, "deletion variant and both clean reps must all match")
+        guard matches.count == 3 else { return }
+        XCTAssertTrue(matches[0].exact)
+        XCTAssertFalse(matches[1].exact)
+        XCTAssertEqual(matches[1].similarity, 8.0 / 9.0, accuracy: 0.01)
+        XCTAssertTrue(matches[2].exact)
+        XCTAssertEqual(matches[0].end, matches[1].start, "spans must be contiguous — no lost characters")
+        XCTAssertEqual(matches[1].end, matches[2].start)
     }
 
     func testFuzzyInsertion() {
@@ -76,6 +80,33 @@ final class MatcherTests: XCTestCase {
         // half a dhikr is not a dhikr
         let transcript = "سبحان"
         XCTAssertEqual(DhikrMatcher.findMatches(compactTranscript: transcript, compactTarget: subhanallah).count, 0)
+    }
+
+    // MARK: - bestMatch (shared by committed ingestion and volatile scans)
+
+    func testBestMatchPicksLongerVariantWhenItProducesMoreMatches() {
+        // salawat long-form recitation must resolve to the long form, not the short
+        let longForm = ArabicNormalize.compact("اللهم صل وسلم على محمد")
+        let shortForm = ArabicNormalize.compact("اللهم صل على محمد")
+        let transcript = longForm + longForm
+        let best = DhikrMatcher.bestMatch(compactTranscript: transcript, compactTargets: [shortForm, longForm])
+        XCTAssertNotNil(best)
+        XCTAssertEqual(best?.count, 2)
+        // consumedUpTo reaching the end means the long form won; the short form
+        // would leave suffix residue unconsumed
+        XCTAssertEqual(best?.consumedUpTo, transcript.count)
+    }
+
+    func testBestMatchExactnessBreaksTies() {
+        // identical count — the form matching exactly must win over a fuzzy one
+        let form = ArabicNormalize.compact("سبحان الله")
+        let transcript = form + form
+        let best = DhikrMatcher.bestMatch(compactTranscript: transcript, compactTargets: [form])
+        XCTAssertEqual(best?.exactCount, 2)
+    }
+
+    func testBestMatchEmptyTranscript() {
+        XCTAssertNil(DhikrMatcher.bestMatch(compactTranscript: "", compactTargets: [subhanallah]))
     }
 
     func testThresholdsAreLengthAware() {

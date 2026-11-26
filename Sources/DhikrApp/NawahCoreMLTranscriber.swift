@@ -99,34 +99,41 @@ final class NawahCoreMLTranscriber: SegmentTranscriber, @unchecked Sendable {
         for k in 0..<depth { audioBufPtr[L + k] = samples[L - 1 - k] }
         intPtr(audioLenArr)[0] = Int32(L)
 
-        // preprocessor → mel
-        let ppIn = try MLDictionaryFeatureProvider(dictionary: [
-            "audio_signal": MLFeatureValue(multiArray: audioArr),
-            "audio_length": MLFeatureValue(multiArray: audioLenArr),
-        ])
-        let ppOut = try preprocessor.prediction(from: ppIn)
-        let melArr = ppOut.featureValue(for: "mel")!.multiArrayValue!
-        let melLen = ppOut.featureValue(for: "mel_length")!.multiArrayValue!
-        intPtr(melLenArr)[0] = intPtr(melLen)[0]
-
-        // encoder → frames
-        let encIn = try MLDictionaryFeatureProvider(dictionary: [
-            "mel": MLFeatureValue(multiArray: melArr),
-            "mel_length": MLFeatureValue(multiArray: melLenArr),
-        ])
-        let encOut = try encoder.prediction(from: encIn)
-        let encArr = encOut.featureValue(for: "encoder")!.multiArrayValue!
-        let encLenArrV = encOut.featureValue(for: "encoder_length")!.multiArrayValue!
-        let T = Int(intPtr(encLenArrV)[0])
-
-        // transpose [1, 384, 188] → contiguous per-frame rows (padded strides!)
-        let encPtr = floatPtr(encArr)
-        let strideC = encArr.strides[1].intValue
-        let strideT = encArr.strides[2].intValue
+        // preprocessor → mel → encoder → frames, all inside one autoreleasepool.
+        // CoreML prediction outputs are autoreleased ObjC objects backed by
+        // IOSurfaces; without an explicit drain they accumulate on the cooperative
+        // thread's pool until CoreML aborts long sessions ("Failed to allocate E5
+        // buffer object") — the same trap documented for Silero. Everything that
+        // survives the pool (frames, T) is copied into Swift storage inside it.
         var frames = [Float](repeating: 0, count: 188 * 384)
-        for t in 0..<188 {
-            for ch in 0..<384 {
-                frames[t * 384 + ch] = encPtr[ch * strideC + t * strideT]
+        var T = 0
+        try autoreleasepool {
+            let ppIn = try MLDictionaryFeatureProvider(dictionary: [
+                "audio_signal": MLFeatureValue(multiArray: audioArr),
+                "audio_length": MLFeatureValue(multiArray: audioLenArr),
+            ])
+            let ppOut = try preprocessor.prediction(from: ppIn)
+            let melArr = ppOut.featureValue(for: "mel")!.multiArrayValue!
+            let melLen = ppOut.featureValue(for: "mel_length")!.multiArrayValue!
+            intPtr(melLenArr)[0] = intPtr(melLen)[0]
+
+            let encIn = try MLDictionaryFeatureProvider(dictionary: [
+                "mel": MLFeatureValue(multiArray: melArr),
+                "mel_length": MLFeatureValue(multiArray: melLenArr),
+            ])
+            let encOut = try encoder.prediction(from: encIn)
+            let encArr = encOut.featureValue(for: "encoder")!.multiArrayValue!
+            let encLenArrV = encOut.featureValue(for: "encoder_length")!.multiArrayValue!
+            T = Int(intPtr(encLenArrV)[0])
+
+            // transpose [1, 384, 188] → contiguous per-frame rows (padded strides!)
+            let encPtr = floatPtr(encArr)
+            let strideC = encArr.strides[1].intValue
+            let strideT = encArr.strides[2].intValue
+            for t in 0..<188 {
+                for ch in 0..<384 {
+                    frames[t * 384 + ch] = encPtr[ch * strideC + t * strideT]
+                }
             }
         }
 
@@ -148,18 +155,26 @@ final class NawahCoreMLTranscriber: SegmentTranscriber, @unchecked Sendable {
             cState.withUnsafeBufferPointer { src in cInP.assign(from: src.baseAddress!, count: 640) }
             frames.withUnsafeBufferPointer { src in encStepP.assign(from: src.baseAddress! + t * 384, count: 384) }
 
-            let stepOut = try fused.prediction(from: fusedIn)
-            let k = Int(intPtr(stepOut.featureValue(for: "token_id")!.multiArrayValue!)[0])
-            let d = Int(intPtr(stepOut.featureValue(for: "duration")!.multiArrayValue!)[0])
+            // One autoreleasepool per decode step: a single segment can run
+            // thousands of fused predictions, and every output must be copied
+            // into Swift storage (scalars, h/c state) before the pool drains.
+            var k = 0, d = 0
+            try autoreleasepool {
+                let stepOut = try fused.prediction(from: fusedIn)
+                k = Int(intPtr(stepOut.featureValue(for: "token_id")!.multiArrayValue!)[0])
+                d = Int(intPtr(stepOut.featureValue(for: "duration")!.multiArrayValue!)[0])
+                if k != 0 {
+                    let hOutP = floatPtr(stepOut.featureValue(for: "h_out")!.multiArrayValue!)
+                    let cOutP = floatPtr(stepOut.featureValue(for: "c_out")!.multiArrayValue!)
+                    for i in 0..<640 { hState[i] = hOutP[i]; cState[i] = cOutP[i] }
+                }
+            }
 
             if k == 0 {
                 t += max(d, 1)
                 sym = 0
             } else {
                 outIds.append(k)
-                let hOutP = floatPtr(stepOut.featureValue(for: "h_out")!.multiArrayValue!)
-                let cOutP = floatPtr(stepOut.featureValue(for: "c_out")!.multiArrayValue!)
-                for i in 0..<640 { hState[i] = hOutP[i]; cState[i] = cOutP[i] }
                 token = Int32(k)
                 sym += 1
                 t += d

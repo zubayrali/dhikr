@@ -11,6 +11,17 @@ final class SessionRecorder: @unchecked Sendable {
         let detail: String
     }
 
+    /// User-controlled recording toggle. Default ON during personal beta —
+    /// recordings are the accuracy workflow's fuel and there is a single user.
+    /// HARD RULE: must default OFF before any external install (privacy review).
+    static let defaultsKey = "sessionRecordingEnabled"
+    static var isEnabled: Bool {
+        UserDefaults.standard.object(forKey: defaultsKey) as? Bool ?? true
+    }
+    static func setEnabled(_ on: Bool) {
+        UserDefaults.standard.set(on, forKey: defaultsKey)
+    }
+
     private var samples: [Float] = []
     private var events: [Event] = []
     private let startTime = Date()
@@ -50,8 +61,13 @@ final class SessionRecorder: @unchecked Sendable {
         let logURL = Self.recordingsDir.appendingPathComponent("session-\(stamp).jsonl")
 
         writeWav(pcm, to: wavURL)
-        let logText = evts.map { evt in
-            "{\"t\":\(evt.t),\"kind\":\"\(evt.kind)\",\"detail\":\"\(evt.detail.replacingOccurrences(of: "\"", with: "'"))\"}"
+        // one JSON object per line via JSONEncoder — hand-formatting breaks on
+        // backslashes/newlines inside transcript details
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        let logText = evts.compactMap { evt -> String? in
+            guard let data = try? encoder.encode(evt) else { return nil }
+            return String(data: data, encoding: .utf8)
         }.joined(separator: "\n")
         try? logText.write(to: logURL, atomically: true, encoding: .utf8)
 

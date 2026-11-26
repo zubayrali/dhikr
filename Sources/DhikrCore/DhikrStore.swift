@@ -9,8 +9,15 @@ public struct PersistedSession: Codable, Sendable, Equatable {
     public let currentStep: Int
     public let startedAt: Date
     public var lastActiveAt: Date
+    /// Structural step identity — survives hyphenated dhikr ids, unlike parsing
+    /// setId ("single-subhanallah-wabihamdih-100" split on "-" loses everything
+    /// after the first hyphen). Optional: absent in saves written before it existed.
+    public var dhikrIds: [String]?
+    /// Watermark: how much of each step's count was already logged to DayLog by a
+    /// previous finalize. Without it, End→Resume→End logs the resumed counts twice.
+    public var loggedCounts: [Int]?
 
-    public init(setId: String, setName: String, counts: [Int], targets: [Int], currentStep: Int, startedAt: Date, lastActiveAt: Date) {
+    public init(setId: String, setName: String, counts: [Int], targets: [Int], currentStep: Int, startedAt: Date, lastActiveAt: Date, dhikrIds: [String]? = nil, loggedCounts: [Int]? = nil) {
         self.setId = setId
         self.setName = setName
         self.counts = counts
@@ -18,6 +25,8 @@ public struct PersistedSession: Codable, Sendable, Equatable {
         self.currentStep = currentStep
         self.startedAt = startedAt
         self.lastActiveAt = lastActiveAt
+        self.dhikrIds = dhikrIds
+        self.loggedCounts = loggedCounts
     }
 }
 

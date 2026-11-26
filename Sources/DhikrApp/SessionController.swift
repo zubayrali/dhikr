@@ -34,6 +34,14 @@ final class SessionController: ObservableObject {
     private var countOverlay = LiveCountOverlay()
     private var sessionStartedAt = Date()
     private var currentSetName = ""
+    /// increments per session — events arriving from a previous session's stream
+    /// must not ingest into the new session's engine
+    private var sessionToken = 0
+    /// how much of each step's count has already been logged to DayLog —
+    /// the anti-double-count watermark for End→Resume cycles
+    private var loggedCountsWatermark: [Int] = []
+    /// re-entrancy guard: the first finalize wins, later ones are dropped
+    private var finalizeInFlight = false
 
     init() {
         refreshMeta()
@@ -89,6 +97,8 @@ final class SessionController: ObservableObject {
         sessionStartedAt = Date()
         currentSetName = set.name
         currentSetIdValue = set.id
+        loggedCountsWatermark = Array(repeating: 0, count: set.steps.count)
+        finalizeInFlight = false
         store.clearUnfinished()
         unfinished = nil
         resetLiveCount()
@@ -99,7 +109,9 @@ final class SessionController: ObservableObject {
         engine = SessionEngine(single: dhikr, target: target)
         sessionStartedAt = Date()
         currentSetName = dhikr.transliteration
-        currentSetIdValue = "single-\(dhikr.id)-\(target)" 
+        currentSetIdValue = "single-\(dhikr.id)-\(target)"
+        loggedCountsWatermark = [0]
+        finalizeInFlight = false
         store.clearUnfinished()
         unfinished = nil
         resetLiveCount()
@@ -112,6 +124,14 @@ final class SessionController: ObservableObject {
         sessionStartedAt = u.startedAt
         currentSetName = u.setName
         currentSetIdValue = u.setId
+        // legacy saves carry no watermark — treat as nothing-logged (the pre-fix
+        // behavior double-logged anyway; zeroing is the conservative fresh start)
+        var watermark = u.loggedCounts ?? []
+        if watermark.count < u.counts.count {
+            watermark += Array(repeating: 0, count: u.counts.count - watermark.count)
+        }
+        loggedCountsWatermark = watermark
+        finalizeInFlight = false
         unfinished = nil
         resetLiveCount()
         startListening()
@@ -142,6 +162,8 @@ final class SessionController: ObservableObject {
         onSessionStarted?()
         guard let recognizer else { listening = false; return }
         eventTask?.cancel()
+        sessionToken += 1
+        let token = sessionToken
         eventTask = Task { [weak self] in
             do {
                 try await recognizer.start()
@@ -161,9 +183,11 @@ final class SessionController: ObservableObject {
                 }
                 return
             }
+            // the stream instance is captured once — per-session affinity is
+            // automatic; the token additionally guards the engine events land in
             for await event in recognizer.events {
                 guard let self else { break }
-                self.handle(event)
+                self.handle(event, sessionToken: token)
             }
         }
     }
@@ -187,7 +211,10 @@ final class SessionController: ObservableObject {
         }
     }
 
-    private func handle(_ event: RecognitionEvent) {
+    private func handle(_ event: RecognitionEvent, sessionToken token: Int) {
+        // stale-session events (e.g. a prior session's tail flush landing after a
+        // rapid restart) must never ingest into the current engine
+        guard token == sessionToken else { return }
         switch event {
         case .transcript(let text, segmentID: let segmentID):
             lastTranscript = text
@@ -303,7 +330,9 @@ final class SessionController: ObservableObject {
             targets: engine.steps.map { $0.target },
             currentStep: engine.currentStep,
             startedAt: sessionStartedAt,
-            lastActiveAt: Date())
+            lastActiveAt: Date(),
+            dhikrIds: engine.steps.map { $0.dhikrId },
+            loggedCounts: loggedCountsWatermark)
         store.saveUnfinished(u)
         unfinished = u
     }
@@ -311,16 +340,27 @@ final class SessionController: ObservableObject {
     private var currentSetIdValue = ""
     private var currentSetId: String { currentSetIdValue }
 
-    /// Reconstruct the session's set from its persisted id:
+    /// Reconstruct the session's set from its persisted state:
+    /// - structural dhikrIds when present (correct for hyphenated ids)
     /// - library set ids ("tasbih-after-prayer")
-    /// - single-dhikr sessions ("single-istighfar-100")
-    /// - legacy saves that stored a bare dhikr id ("istighfar") — target from the save itself
+    /// - legacy single-dhikr saves ("single-<id>-<target>") — parsed by stripping
+    ///   the prefix and trailing target, NOT by splitting on "-" (hyphenated ids
+    ///   like subhanallah-wabihamdih survive)
+    /// - legacy saves that stored a bare dhikr id ("istighfar")
     private func resolveSet(for u: PersistedSession) -> DhikrSet? {
         if let set = DhikrLibrary.set(u.setId) { return set }
+        if let ids = u.dhikrIds, ids.count == u.targets.count, !ids.isEmpty {
+            let steps = zip(ids, u.targets).map { SetStep(dhikrId: $0, target: $1) }
+            guard steps.allSatisfy({ DhikrLibrary.dhikr($0.dhikrId) != nil }) else { return nil }
+            return DhikrSet(id: u.setId, name: u.setName, steps: steps)
+        }
         var dhikrId: String?
         if u.setId.hasPrefix("single-") {
-            let parts = u.setId.split(separator: "-")
-            if parts.count >= 2 { dhikrId = String(parts[1]) }
+            var rest = String(u.setId.dropFirst("single-".count))
+            if let range = rest.range(of: "-\\d+$", options: .regularExpression) {
+                rest = String(rest[rest.startIndex..<range.lowerBound])
+            }
+            dhikrId = rest
         } else {
             dhikrId = u.setId  // legacy bare dhikr id
         }
@@ -329,32 +369,62 @@ final class SessionController: ObservableObject {
         return DhikrSet(id: u.setId, name: u.setName, steps: [SetStep(dhikrId: dhikr.id, target: target)])
     }
 
+    /// End-of-session, two phases. The UI reflects the end immediately, but the
+    /// engine stays alive while the recognizer flushes and transcribes the audio
+    /// tail: the final repetitions are ingested through the normal event path
+    /// BEFORE counts are logged — the old ordering cancelled the consumer first
+    /// and the tail was transcribed into a dead stream, silently losing the
+    /// user's last repetitions.
     private func finalize(persistUnfinished: Bool) {
-        // log today's counts
+        guard !finalizeInFlight else { return }
+        finalizeInFlight = true
+        listening = false
+        guard let recognizer else {
+            finalizeCounts(persistUnfinished: persistUnfinished)
+            return
+        }
+        let task = eventTask
+        Task {
+            await recognizer.stop()
+            // the consumer task exits once the finished stream is fully drained —
+            // tail events have been ingested by the time this returns
+            await task?.value
+            finalizeCounts(persistUnfinished: persistUnfinished)
+        }
+    }
+
+    private func finalizeCounts(persistUnfinished: Bool) {
+        // delta logging: only counts beyond the watermark of prior finalizes —
+        // End→Resume→End must not double-log the resumed portion
         if let engine {
             var byDhikr: [String: Int] = [:]
             for (i, step) in engine.steps.enumerated() {
-                byDhikr[step.dhikrId, default: 0] += engine.counts[i]
+                let logged = i < loggedCountsWatermark.count ? loggedCountsWatermark[i] : 0
+                let delta = engine.counts[i] - logged
+                if delta > 0 {
+                    byDhikr[step.dhikrId, default: 0] += delta
+                }
             }
-            if byDhikr.values.reduce(0, +) > 0 {
+            if !byDhikr.isEmpty {
                 store.logCounts(byDhikr)
             }
         }
-        if persistUnfinished {
+        // a session the tail pushed to completion is finished, not resumable
+        let completed = engine?.completed ?? false
+        if persistUnfinished && !completed {
             persistProgress()
         } else {
             store.clearUnfinished()
         }
-        eventTask?.cancel()
         eventTask = nil
-        if let recognizer {
-            Task { await recognizer.stop() }
-        }
         listening = false
         engine = nil
         countOverlay.reset(step: 0, committedCount: 0)
         displayedCount = 0
         onCountChange?(0)
         refreshMeta()
+        // reminder content depends on unfinished-session state — reschedule now
+        // that it changed (the notification was previously stale all day)
+        ReminderManager.shared.reschedule()
     }
 }

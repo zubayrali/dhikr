@@ -37,7 +37,14 @@ public final class AudioDeviceManager: @unchecked Sendable {
         defer { devicesLock.unlock() }
         return _devices
     }
-    public private(set) var mode: Mode
+    private var _mode: Mode
+    /// read is lock-guarded: written on MainActor (selection), read on any thread
+    /// (resolution during capture/device callbacks)
+    public var mode: Mode {
+        devicesLock.lock()
+        defer { devicesLock.unlock() }
+        return _mode
+    }
 
     /// fires on any change: device list, routing, or mode. Consumers re-resolve.
     public var onChange: (@Sendable () -> Void)?
@@ -59,9 +66,9 @@ public final class AudioDeviceManager: @unchecked Sendable {
         let defaults = UserDefaults.standard
         if defaults.string(forKey: Self.modeKey) == "custom",
            let uid = defaults.string(forKey: Self.uidKey) {
-            self.mode = .custom(uid: uid, modelUID: defaults.string(forKey: Self.modelUIDKey))
+            self._mode = .custom(uid: uid, modelUID: defaults.string(forKey: Self.modelUIDKey))
         } else {
-            self.mode = .systemDefault
+            self._mode = .systemDefault
         }
         refreshDevices()
         installListeners()
@@ -113,10 +120,13 @@ public final class AudioDeviceManager: @unchecked Sendable {
             mSelector: selector,
             mScope: kAudioObjectPropertyScopeGlobal,
             mElement: kAudioObjectPropertyElementMain)
-        var size = UInt32(MemoryLayout<CFString>.size)
-        var value = "" as CFString
+        var size = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
+        // CoreAudio CFString properties are returned with a +1 retain the caller
+        // owns. Writing into a Swift-managed CFString (the old code) leaked that
+        // reference on every refreshDevices() pass — takeRetainedValue balances it.
+        var value: Unmanaged<CFString>?
         guard AudioObjectGetPropertyData(id, &address, 0, nil, &size, &value) == noErr else { return nil }
-        return value
+        return value?.takeRetainedValue()
     }
 
     // MARK: - resolution
@@ -169,7 +179,9 @@ public final class AudioDeviceManager: @unchecked Sendable {
     // MARK: - selection
 
     public func selectSystemDefault() {
-        mode = .systemDefault
+        devicesLock.lock()
+        _mode = .systemDefault
+        devicesLock.unlock()
         let defaults = UserDefaults.standard
         defaults.set("systemDefault", forKey: Self.modeKey)
         defaults.removeObject(forKey: Self.uidKey)
@@ -180,7 +192,9 @@ public final class AudioDeviceManager: @unchecked Sendable {
 
     public func selectDevice(uid: String) {
         guard let dev = devices.first(where: { $0.uid == uid }) ?? refreshDevices().first(where: { $0.uid == uid }) else { return }
-        mode = .custom(uid: dev.uid, modelUID: dev.modelUID)
+        devicesLock.lock()
+        _mode = .custom(uid: dev.uid, modelUID: dev.modelUID)
+        devicesLock.unlock()
         let defaults = UserDefaults.standard
         defaults.set("custom", forKey: Self.modeKey)
         defaults.set(dev.uid, forKey: Self.uidKey)

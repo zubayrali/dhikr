@@ -49,6 +49,15 @@ struct SessionPanelView: View {
                             }
                         }
                     }
+                    Divider()
+                    Button(action: { SessionRecorder.setEnabled(!SessionRecorder.isEnabled) }) {
+                        HStack {
+                            Text("Record sessions for debugging")
+                            if SessionRecorder.isEnabled {
+                                Image(systemName: "checkmark")
+                            }
+                        }
+                    }
                 } label: {
                     HStack(spacing: 4) {
                         Image(systemName: "mic")

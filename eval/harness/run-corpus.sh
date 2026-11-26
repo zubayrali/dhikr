@@ -48,3 +48,5 @@ echo "subhanallah-latency-x10: $result"
 echo "$latout" | grep '^LATENCY ' | sed 's/^/  /'
 [ "$result" = "PASS" ] && pass=$((pass+1)) || fail=$((fail+1))
 echo "$pass passed, $fail failed"
+# the gate must be able to gate: any failure fails the run
+[ "$fail" -eq 0 ] || exit 1

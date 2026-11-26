@@ -26,6 +26,12 @@ final class NawahRecognizer: @unchecked Sendable, DhikrRecognizer {
         c.threshold = 0.3
         return c
     }())
+    /// Guards lifecycle-shared state (running/continuation/recorder/capture/
+    /// pendingDeviceUID) accessed concurrently from the capture queue, inference
+    /// tasks, the device-manager queue and MainActor. Pattern: copy the reference
+    /// under the lock, use it outside — yield/append are themselves thread-safe,
+    /// the race was on the unsynchronized references (ARC memory-corruption class).
+    private let stateLock = NSLock()
     private var running = false
 
     private var continuation: AsyncStream<RecognitionEvent>.Continuation
@@ -40,10 +46,25 @@ final class NawahRecognizer: @unchecked Sendable, DhikrRecognizer {
     /// device uid requested before capture started — applied at start()
     private var pendingDeviceUID: String??
 
+    private func snapshotContinuation() -> AsyncStream<RecognitionEvent>.Continuation {
+        stateLock.withLock { continuation }
+    }
+
+    private func snapshotRecorder() -> SessionRecorder? {
+        stateLock.withLock { recorder }
+    }
+
+    private func isRunning() -> Bool {
+        stateLock.withLock { running }
+    }
+
     /// re-target capture at a different input device (live mid-session switching).
     /// Safe before start(): the uid is stored and applied when capture begins.
     func retargetInputDevice(_ uid: String?) {
-        pendingDeviceUID = uid
+        let capture = stateLock.withLock { () -> AudioCapture? in
+            pendingDeviceUID = uid
+            return self.capture
+        }
         capture?.switchDevice(uid: uid)
     }
 
@@ -74,26 +95,36 @@ final class NawahRecognizer: @unchecked Sendable, DhikrRecognizer {
 
     private func makeStream() {
         var cont: AsyncStream<RecognitionEvent>.Continuation!
-        events = AsyncStream { cont = $0 }
+        let stream = AsyncStream<RecognitionEvent> { cont = $0 }
+        stateLock.lock()
+        events = stream
         continuation = cont
+        stateLock.unlock()
     }
 
     func start() async throws {
-        // wait for any in-flight stop() from the previous session before starting
-        await lifecycleChain?.value
-        // a stop may still be pending behind task scheduling — give it a brief
-        // window to land instead of silently returning into a dead pipeline
-        var waited = 0
-        while running, waited < 50 {
-            try? await Task.sleep(nanoseconds: 10_000_000)
-            waited += 1
+        // chain start behind prior lifecycle work exactly like stop(): without
+        // this, a stop() landing while start() is suspended at the permission
+        // prompt leaves a zombie capture session running after stop() returns.
+        let prior = lifecycleChain
+        let op = Task { [weak self] in
+            await prior?.value
+            await self?.startImpl()
         }
-        guard !running else {
-            continuation.yield(.error("recognizer busy — lifecycle race"))
+        lifecycleChain = op
+        await op.value
+    }
+
+    private func startImpl() async {
+        // serialized by the lifecycle chain — a prior start/stop has fully
+        // completed by the time this runs, so `running` here means a controller
+        // logic error (start with no matching stop), never a timing race.
+        guard !isRunning() else {
+            snapshotContinuation().yield(.error("recognizer busy — lifecycle race"))
             return
         }
         guard await AudioCapture.requestPermission() else {
-            continuation.yield(.error("Microphone permission denied — enable in System Settings → Privacy → Microphone"))
+            snapshotContinuation().yield(.error("Microphone permission denied — enable in System Settings → Privacy → Microphone"))
             return
         }
         // fresh pipeline state for every session — leftover frames/segmenter state
@@ -115,18 +146,40 @@ final class NawahRecognizer: @unchecked Sendable, DhikrRecognizer {
             return c
         }())
         levelSmoothed = 0
-        running = true
-        recorder = SessionRecorder()
+
+        // recording is user-controlled (visible toggle in the panel footer);
+        // without a recorder the session leaves zero on-disk artifacts
+        let recorder = SessionRecorder.isEnabled ? SessionRecorder() : nil
+        let deviceUID = stateLock.withLock { () -> String? in
+            running = true
+            self.recorder = recorder
+            return pendingDeviceUID ?? nil
+        }
+
         recorder?.log("capture", "start")
         let capture = AudioCapture { [weak self] buffer in
             self?.ingest(buffer)
         }
         capture.onDeviceChange = { [weak self] name in
-            self?.recorder?.log("device", name)
-            self?.continuation.yield(.deviceChanged(name))
+            self?.snapshotRecorder()?.log("device", name)
+            self?.snapshotContinuation().yield(.deviceChanged(name))
         }
-        self.capture = capture
-        try capture.start(deviceUID: pendingDeviceUID ?? nil)
+        capture.onError = { [weak self] message in
+            self?.snapshotRecorder()?.log("capture-error", message)
+            self?.snapshotContinuation().yield(.error(message))
+        }
+        stateLock.withLock { self.capture = capture }
+        do {
+            try capture.start(deviceUID: deviceUID)
+        } catch {
+            // capture failure is a session-scoped error, not a crash path —
+            // surface it as an event like every other runtime failure
+            snapshotContinuation().yield(.error("mic error: \(error.localizedDescription)"))
+            stateLock.withLock {
+                running = false
+                self.capture = nil
+            }
+        }
     }
 
     func stop() async {
@@ -134,37 +187,53 @@ final class NawahRecognizer: @unchecked Sendable, DhikrRecognizer {
         let prior = lifecycleChain
         let op = Task { [weak self] in
             await prior?.value
-            self?.stopImpl()
+            await self?.stopImpl()
         }
         lifecycleChain = op
         await op.value
     }
 
-    private func stopImpl() {
-        running = false
-        capture?.stop()
-        capture = nil
-        continuation.finish()
-        if let url = recorder?.finalize() {
-            NSLog("session audio recorded: \(url.path)")
+    private func stopImpl() async {
+        let capture = stateLock.withLock { () -> AudioCapture? in
+            running = false
+            let c = self.capture
+            self.capture = nil
+            return c
         }
-        recorder = nil
-        // flush any partial segment through inference so the tail of recitation counts
+        capture?.stop()
+
+        // Flush the tail BEFORE closing the event stream, then wait for the
+        // inference chain to drain: the final repetitions of the session are
+        // transcribed and yielded while the consumer is still listening.
+        // (The old order finished the stream first — the tail was transcribed
+        // into a dead stream and the user's last repetitions never counted,
+        // while the wasted inference delayed the next session's first segment.)
         let tail = segmenter.flush()
         for output in tail {
             if case .segment(let samples, segmentID: let segmentID) = output {
                 enqueueInference(samples, segmentID: segmentID, kind: .final)
             }
         }
+        await inferenceChainTail()?.value
+
+        snapshotContinuation().finish()
+        let recorder = stateLock.withLock { () -> SessionRecorder? in
+            let r = self.recorder
+            self.recorder = nil
+            return r
+        }
+        if let url = recorder?.finalize() {
+            NSLog("session audio recorded: \(url.path)")
+        }
     }
 
     /// forwards session events (counts, milestones) into the recording log
     func logEvent(_ kind: String, _ detail: String) {
-        recorder?.log(kind, detail)
+        snapshotRecorder()?.log(kind, detail)
     }
 
     var currentInputDeviceName: String {
-        capture?.currentDeviceName ?? ""
+        stateLock.withLock { capture }?.currentDeviceName ?? ""
     }
 
     // MARK: - pipeline
@@ -173,7 +242,11 @@ final class NawahRecognizer: @unchecked Sendable, DhikrRecognizer {
     private var levelCounter = 0
 
     private func ingest(_ buffer: AVAudioPCMBuffer) {
-        guard running, let data = buffer.floatChannelData else { return }
+        guard let data = buffer.floatChannelData else { return }
+        let (running, recorder, continuation) = stateLock.withLock {
+            (self.running, self.recorder, self.continuation)
+        }
+        guard running else { return }
         let samples = Array(UnsafeBufferPointer(start: data[0], count: Int(buffer.frameLength)))
         recorder?.append(samples)
 
@@ -222,47 +295,51 @@ final class NawahRecognizer: @unchecked Sendable, DhikrRecognizer {
             inferenceBusy: inferenceBusy()
         ), let snapshot, let segmentID = segmenter.openSegmentID else { return }
 
-        recorder?.log("partial", "\(snapshot.count) samples (\(snapshot.count / 16000)s)")
+        snapshotRecorder()?.log("partial", "\(snapshot.count) samples (\(snapshot.count / 16000)s)")
         enqueueInference(snapshot, segmentID: segmentID, kind: .partial)
     }
 
 
     private func resetInferenceStateForNewSession() {
-        inferenceLock.lock()
-        eventGeneration += 1
-        inferenceLock.unlock()
+        inferenceLock.withLock { eventGeneration += 1 }
     }
 
     private func inferenceBusy() -> Bool {
-        inferenceLock.lock()
-        defer { inferenceLock.unlock() }
-        return inferencePendingCount > 0
+        inferenceLock.withLock { inferencePendingCount > 0 }
     }
 
     private func adjustInferencePending(by delta: Int) {
-        inferenceLock.lock()
-        inferencePendingCount = max(0, inferencePendingCount + delta)
-        inferenceLock.unlock()
-    }
-
-    private func currentGeneration() -> Int {
-        inferenceLock.lock()
-        defer { inferenceLock.unlock() }
-        return eventGeneration
+        inferenceLock.withLock {
+            inferencePendingCount = max(0, inferencePendingCount + delta)
+        }
     }
 
     private func isCurrentGeneration(_ generation: Int) -> Bool {
-        inferenceLock.lock()
-        defer { inferenceLock.unlock() }
-        return eventGeneration == generation
+        inferenceLock.withLock { eventGeneration == generation }
     }
 
     private func enqueueInference(_ samples: [Float], segmentID: Int, kind: InferenceKind) {
-        // chain onto prior inference so segments transcribe in order, one at a time
-        adjustInferencePending(by: 1)
-        let generation = currentGeneration()
-        let prior = inferenceChain
-        inferenceChain = Task { [weak self] in
+        // chain onto prior inference so segments transcribe in order, one at a time.
+        // chain read-modify-write and bookkeeping under one lock: enqueue is called
+        // from both the capture queue and the lifecycle thread (stop flush).
+        // One critical section covers pending-count, generation, and the chain
+        // read-modify-write — the task body itself runs later, off-lock.
+        inferenceLock.withLock {
+            inferencePendingCount += 1
+            let generation = eventGeneration
+            let prior = inferenceChain
+            inferenceChain = makeInferenceTask(
+                samples: samples, segmentID: segmentID, kind: kind,
+                generation: generation, prior: prior
+            )
+        }
+    }
+
+    private func makeInferenceTask(
+        samples: [Float], segmentID: Int, kind: InferenceKind,
+        generation: Int, prior: Task<Void, Never>?
+    ) -> Task<Void, Never> {
+        Task { [weak self] in
             await prior?.value
             guard let self else { return }
             defer { self.adjustInferencePending(by: -1) }
@@ -271,23 +348,35 @@ final class NawahRecognizer: @unchecked Sendable, DhikrRecognizer {
                 guard self.isCurrentGeneration(generation) else { return }
                 switch kind {
                 case .final:
-                    self.recorder?.log("transcript", text.isEmpty ? "(empty)" : text)
-                    self.continuation.yield(.transcript(text, segmentID: segmentID))
+                    self.snapshotRecorder()?.log("transcript", text.isEmpty ? "(empty)" : text)
+                    self.snapshotContinuation().yield(.transcript(text, segmentID: segmentID))
                 case .partial:
-                    self.recorder?.log("partial-transcript", text.isEmpty ? "(empty)" : text)
-                    self.continuation.yield(.partialTranscript(text, segmentID: segmentID))
+                    self.snapshotRecorder()?.log("partial-transcript", text.isEmpty ? "(empty)" : text)
+                    self.snapshotContinuation().yield(.partialTranscript(text, segmentID: segmentID))
                 }
             } catch {
                 guard self.isCurrentGeneration(generation) else { return }
                 switch kind {
                 case .final:
-                    self.continuation.yield(.error(error.localizedDescription))
+                    // A failed final inference must still retire its segment in the
+                    // live-count overlay: without the completion signal the segment's
+                    // partial placeholder leaks and inflates every later count.
+                    // Empty transcripts are lifecycle completions per the events contract.
+                    self.snapshotRecorder()?.log("transcript-error", error.localizedDescription)
+                    self.snapshotContinuation().yield(.transcript("", segmentID: segmentID))
+                    self.snapshotContinuation().yield(.error(error.localizedDescription))
                 case .partial:
                     // partials are best-effort display hints; never surface a transient
                     // partial failure as a recognition error when the final pass may succeed
-                    self.recorder?.log("partial-error", error.localizedDescription)
+                    self.snapshotRecorder()?.log("partial-error", error.localizedDescription)
                 }
             }
         }
+    }
+
+    /// The tail of the inference chain — used by stopImpl to drain all in-flight
+    /// transcription before closing the event stream.
+    private func inferenceChainTail() -> Task<Void, Never>? {
+        inferenceLock.withLock { inferenceChain }
     }
 }

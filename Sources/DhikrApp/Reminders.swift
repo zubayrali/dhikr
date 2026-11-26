@@ -11,7 +11,7 @@ final class ReminderManager {
     private let center = UNUserNotificationCenter.current()
     private let reminderId = "daily-dhikr-reminder"
 
-    /// hour of day for the reminder, 22 = after Isha-ish default
+    /// hour of day for the reminder, 21 = after Isha-ish default
     var reminderHour: Int {
         get { UserDefaults.standard.integer(forKey: "reminderHour") == 0 ? 21 : UserDefaults.standard.integer(forKey: "reminderHour") }
         set { UserDefaults.standard.set(newValue, forKey: "reminderHour") }

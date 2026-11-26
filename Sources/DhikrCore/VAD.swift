@@ -29,11 +29,6 @@ public final class EnergyVAD: VADScoring, @unchecked Sendable {
     public var absoluteFloor: Float = 0.0015
     /// speech floor = noise estimate × this factor
     public var noiseFactor: Float = 6
-    /// ring buffer capacity — ~5s of frames at 32ms
-    private let capacity = 160
-    private var recent: [Float] = []
-    private var noiseEstimate: Float = 0.0005
-
     public init() {}
 
     public func score(frame: [Float]) -> Float {
@@ -41,10 +36,6 @@ public final class EnergyVAD: VADScoring, @unchecked Sendable {
         var sum: Float = 0
         for s in frame { sum += s * s }
         let rms = (sum / Float(frame.count)).squareRoot()
-
-        // update ring buffer
-        recent.append(rms)
-        if recent.count > capacity { recent.removeFirst(recent.count - capacity) }
 
         // Noise-floor adaptation was tried and removed: during continuous speech
         // the estimate chases speech itself upward until the floor sits above the

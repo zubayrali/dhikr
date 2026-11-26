@@ -10,13 +10,15 @@ core differentiator, auditable in the binary.
 ## Architecture
 
 Single SwiftPM package (no Xcode project), three layers:
-- `Sources/DhikrCore` — pure logic, fully tested: normalization, positional fuzzy
+- `Sources/DhikrCore` — mostly pure logic, fully tested: normalization, positional fuzzy
   matcher, session state machine, VAD segmenter, frame chunker, JSON store.
-  No AVFoundation/CoreML imports — portable.
+  The pure-logic types have no AVFoundation/CoreML imports and are portable;
+  AudioCapture/AudioDeviceManager also live in this module but DO import
+  AVFoundation/CoreAudio (macOS-only) — a future port would split them out.
 - `Sources/DhikrApp` — macOS shell: menu bar (LSUIElement), NSPanel UI,
-  AudioCapture (AVAudioEngine 16kHz mono float32), NawahRecognizer orchestrator,
+  AudioCapture (AVCaptureSession, 16kHz mono float32), NawahRecognizer orchestrator,
   feedback (haptics/sounds), reminders (UNUserNotificationCenter).
-- `Tests/DhikrCoreTests` — 49 tests, all passing.
+- `Tests/DhikrCoreTests` — 70+ tests, all passing (count grows; run `swift test`).
 
 Recognition pipeline: mic → 512-sample frames → AutomaticGainControl → Silero VAD
 score → SpeechSegmenter (3-frame start, 800ms hangover, 300ms pre-roll, 250ms min,
@@ -45,8 +47,8 @@ session recordings store so replay executes the same full pipeline.
 ## Build & verify
 
 ```bash
-swift test          # 49 tests, must all pass
-./build.sh          # produces Dhikr.app (arm64, LSUIElement), signed with the
+swift test          # all tests must pass
+./build.sh          # produces Dhikr.app (universal arm64+x86_64, LSUIElement), signed with the
                     # stable self-signed "Dhikr Development" identity
 ./build.sh run      # build + launch in menu bar
 ```
@@ -62,7 +64,8 @@ rebuilds so mic permission is granted ONCE and persists. VoiceInk documents the
 same ("ad-hoc builds may require macOS permissions again after rebuilding").
 Detection quirk: `security find-identity -v -p codesigning` REJECTS untrusted
 self-signed certs even though they sign fine — test usability with an actual
-codesign sign-test, never with find-identity. Cert dedupe: deletion by name fails
+codesign sign-test, never with find-identity. `find-certificate -c` is equally
+insufficient: it matches certs with no private key too — only the sign-test is honest. Cert dedupe: deletion by name fails
 when ambiguous — delete by SHA-1 hash (-Z).
 
 ## Hard-won: audio capture (do not regress)
@@ -73,7 +76,7 @@ never fires callbacks on Bluetooth devices). AVAudioEngine config-change resets
 throw uncatchable NSExceptions, and restarting capture on Bluetooth renegotiates
 HFP which itself fires config changes → restart loop = media-key chaos + dead
 audio. Device switching uses the CoreAudio kAudioHardwarePropertyDefaultInputDevice
-listener (the honest signal), rebuilds throttled to max once per 3s, debounced 1s.
+listener (the honest signal), rebuilds throttled (min interval ~3s, rescheduling rather than dropping), settle-debounced 2s.
 Note: HFP profile activation when a BT mic starts capture inherently causes one
 media pause/duck — that's physics, unavoidable; a LOOP of it is the bug.
 
@@ -108,7 +111,7 @@ Measured truths from the user's real istighfar-100 session:
 Goal was accurate counting for whisper/mumble/low-volume/far-from-mic input.
 
 **Silero CoreML contract — the modern model, not stale h/c notes:**
-- CoreML inputs: `input [1,576]` f32 and `state [2,1,128]` f32.
+- CoreML inputs: `input [1,576]` f32 and `state_in [2,1,128]` f32.
 - `input` is 64 samples of rolling context prepended to each 512-sample frame;
   the context tail must be threaded exactly like the recurrent state.
 - outputs: `output [1,1]` speech probability and `stateN [2,1,128]`.
@@ -211,12 +214,25 @@ SessionEngine as the only committed-count authority.
   partial/final contention without replaying audio at 1x speed.
 - `PIPELINE_PARTIALS=0` remains the ablation switch; do not remove it.
 
-## NEXT MISSION: free-form dhikr auto-detection
+## CURRENT MISSION: free-form dhikr auto-detection (IN PROGRESS)
 
-Score each segment against the full adhkar library, confidence-gated lock-in,
-longest-match wins for prefix collisions, never hallucinate on noise. Live
-counting is now the baseline experience and must not regress while detection is
-built.
+Spec: docs/superpowers/specs/2026-11-26-freeform-dhikr-detection-design.md —
+the authoritative source. Key user-approved amendments beyond the original sketch:
+follow-the-flow multi-dhikr blocks, open-ended counts with 33/100 nudges,
+k=2 cold-start rhythm gate (exact matches in conversation/Quran make k=1
+hallucinate by construction), unified multi-needle candidate extraction +
+GLOBAL decode (greedy per-position scan and naive longest-match-wins are dead —
+verified experimentally: cross-boundary theft happens even on clean transcripts),
+suffix-verified longest-match, sentinel-only pause, expandable library.
+
+## Hard-won: CoreAudio CFString ownership (verified in SDK headers)
+
+kAudioDevicePropertyDeviceUID / ModelUID / kAudioObjectPropertyName are +1:
+AudioHardwareBase.h states "the caller is responsible for releasing the returned
+CFObject". Read them with `var v: Unmanaged<CFString>?` + `takeRetainedValue()`.
+The `var value = "" as CFString` pattern leaks on every enumeration (VoiceInk
+has the same leak). Some online sources claim the opposite (Get Rule) — the
+SDK header is the authority.
 
 ## Previously completed
 

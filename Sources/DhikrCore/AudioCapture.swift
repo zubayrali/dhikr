@@ -34,11 +34,17 @@ public final class AudioCapture: @unchecked Sendable {
     /// uid capture is currently bound to (or asked to bind to)
     public private(set) var currentDeviceUID: String?
     public var onDeviceChange: (@Sendable (String) -> Void)?
+    /// rebuild failures that retries could not fix — surfaced so the session can
+    /// tell the user instead of silently going deaf
+    public var onError: (@Sendable (String) -> Void)?
     private var restartWorkItem: DispatchWorkItem?
     private var lastRestartAt = Date.distantPast
     /// latest requested target — a switch that arrives during a throttle window
     /// is retried with this value rather than dropped
     private var pendingUID: String??
+    /// consecutive rebuild failures on the current target — backs off retries,
+    /// reset on success
+    private var rebuildFailures = 0
 
     public init(callback: @escaping @Sendable (AVAudioPCMBuffer) -> Void) {
         self.callback = callback
@@ -57,15 +63,27 @@ public final class AudioCapture: @unchecked Sendable {
 
     /// Start capture bound to the given CoreAudio device UID; nil binds the system default.
     public func start(deviceUID: String? = nil) throws {
-        pendingUID = deviceUID
-        try buildAndStartSession(deviceUID: deviceUID)
-        running = true
+        // All state mutation happens on the capture queue — start() used to run
+        // on the caller's thread, racing switchDevice()/stop() with unconstrained
+        // access to session/pendingUID/running.
+        var thrown: Error?
+        queue.sync {
+            pendingUID = deviceUID
+            do {
+                try buildAndStartSession(deviceUID: deviceUID)
+                running = true
+            } catch {
+                thrown = error
+            }
+        }
+        if let thrown { throw thrown }
     }
 
     public func stop() {
-        running = false
-        restartWorkItem?.cancel()
+        // Callers must be off the capture queue (recognizer lifecycle thread).
         queue.sync {
+            running = false
+            restartWorkItem?.cancel()
             session?.stopRunning()
             session = nil
         }
@@ -107,7 +125,24 @@ public final class AudioCapture: @unchecked Sendable {
         lastRestartAt = Date()
         session?.stopRunning()
         session = nil
-        try? buildAndStartSession(deviceUID: uid)
+        do {
+            try buildAndStartSession(deviceUID: uid)
+            rebuildFailures = 0
+        } catch {
+            // Bluetooth devices can still be mid-HFP-negotiation when the settle
+            // timer fires; AVCaptureDeviceInput throws and the OLD code swallowed
+            // it — session nil, running true, capture permanently dead. Retry with
+            // backoff; surface the error only when retries are exhausted.
+            rebuildFailures += 1
+            if rebuildFailures <= 4 {
+                let delay = Double(rebuildFailures) * 2.0
+                let retry = DispatchWorkItem { [weak self] in self?.performSwitch() }
+                restartWorkItem = retry
+                queue.asyncAfter(deadline: .now() + delay, execute: retry)
+            } else {
+                onError?("input device unavailable — select another microphone")
+            }
+        }
     }
 
     // MARK: - session construction

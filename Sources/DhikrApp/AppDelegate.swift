@@ -23,17 +23,6 @@ import DhikrCore
             self?.statusItem.button?.title = count > 0 ? "ٱللَّٰه \(count)" : "ٱللَّٰه"
         }
         ambient.onSpace = { [controller] in controller.tap() }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in
-            guard let self, let item = self.statusItem else { return }
-            let visible = item.isVisible
-            let msg = "statusItem.isVisible=\(visible) length=\(item.length)"
-            NSLog(msg)
-            let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-                .appendingPathComponent("Dhikr", isDirectory: true)
-            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-            try? (msg + "\n").write(to: dir.appendingPathComponent("visibility.log"),
-                atomically: true, encoding: .utf8)
-        }
         controller.onSessionStarted = { [weak self] in
             // voice sessions only: tap-mode users need the panel open to tap.
             // give the session view a beat to materialize, then fade away —
