@@ -68,6 +68,10 @@ final class SessionController: ObservableObject {
     private var freeformVolatileReps = 0
     /// per-dhikr logging watermark for free-form End/Resume cycles, keyed by id
     private var freeformLoggedWatermark: [String: Int] = [:]
+    /// last evidence of speech — session start, speech starts, and transcripts
+    /// all count. Drives the auto-end-on-silence preference.
+    private var lastSpeechActivityAt = Date()
+    private var autoEndTimer: Timer?
 
     init() {
         refreshMeta()
@@ -166,6 +170,7 @@ final class SessionController: ObservableObject {
         resetLiveCount()
         publishFreeform()
         startListening()
+        startAutoEndTimer()
     }
 
     func resumeUnfinished() {
@@ -187,6 +192,7 @@ final class SessionController: ObservableObject {
             resetLiveCount()
             publishFreeform()
             startListening()
+            startAutoEndTimer()
             return
         }
         guard let u = unfinished, let set = resolveSet(for: u) else { return }
@@ -291,6 +297,7 @@ final class SessionController: ObservableObject {
         guard token == sessionToken else { return }
         switch event {
         case .transcript(let text, segmentID: let segmentID):
+            noteSpeechActivity()
             lastTranscript = text
             if freeformEngine != nil {
                 handleFreeformTranscript(text)
@@ -317,6 +324,7 @@ final class SessionController: ObservableObject {
             publish(events)
 
         case .partialTranscript(let text, segmentID: let segmentID):
+            noteSpeechActivity()
             lastTranscript = text
             if freeformEngine != nil {
                 handleFreeformPartial(text)
@@ -333,6 +341,7 @@ final class SessionController: ObservableObject {
             }
 
         case .speechStarted(segmentID: let segmentID):
+            noteSpeechActivity()
             countOverlay.beginSegment(segmentID)
         case .speechEnded(segmentID: let segmentID):
             countOverlay.endSegment(segmentID)
@@ -343,6 +352,35 @@ final class SessionController: ObservableObject {
         case .deviceChanged(let name):
             inputDeviceName = name
         }
+    }
+
+    // MARK: - auto-end on silence (user preference, free-form only)
+
+    /// Free-form sessions are sentinel-only by default — the mic never closes
+    /// and End is manual. This preference makes long silence mean the session
+    /// is over. Speech evidence: session start, segment starts, transcripts —
+    /// continuous recitation refreshes the clock via partial/final events even
+    /// inside one long segment.
+    private func startAutoEndTimer() {
+        autoEndTimer?.invalidate()
+        lastSpeechActivityAt = Date()
+        autoEndTimer = Timer.scheduledTimer(withTimeInterval: 15, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.checkAutoEnd() }
+        }
+    }
+
+    private func checkAutoEnd() {
+        guard freeformEngine != nil, listening else { return }
+        let minutes = UserDefaults.standard.integer(forKey: "autoEndMinutes")
+        guard minutes > 0 else { return }
+        if Date().timeIntervalSince(lastSpeechActivityAt) >= TimeInterval(minutes * 60) {
+            (recognizer as? NawahRecognizer)?.logEvent("auto-end", "silence>\(minutes)m")
+            endSession()
+        }
+    }
+
+    private func noteSpeechActivity() {
+        lastSpeechActivityAt = Date()
     }
 
     // MARK: - free-form detection pipeline
@@ -584,6 +622,8 @@ final class SessionController: ObservableObject {
             store.clearUnfinished()
         }
         eventTask = nil
+        autoEndTimer?.invalidate()
+        autoEndTimer = nil
         listening = false
         engine = nil
         freeformEngine = nil

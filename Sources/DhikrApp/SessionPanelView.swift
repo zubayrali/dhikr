@@ -51,15 +51,6 @@ struct SessionPanelView: View {
                             }
                         }
                     }
-                    Divider()
-                    Button(action: { SessionRecorder.setEnabled(!SessionRecorder.isEnabled) }) {
-                        HStack {
-                            Text("Record sessions for debugging")
-                            if SessionRecorder.isEnabled {
-                                Image(systemName: "checkmark")
-                            }
-                        }
-                    }
                 } label: {
                     HStack(spacing: 4) {
                         Image(systemName: "mic")
@@ -78,6 +69,14 @@ struct SessionPanelView: View {
                 .fixedSize()
 
                 Spacer()
+
+                Button(action: { SettingsWindowController.shared.show() }) {
+                    Image(systemName: "gear")
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .help("Settings")
 
                 Button(action: { (NSApp.delegate as? AppDelegate)?.quitGracefully() }) {
                     Image(systemName: "power")

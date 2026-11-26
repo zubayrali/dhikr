@@ -106,7 +106,11 @@ import DhikrCore
     /// 2. stop capture off the terminate path so AVFoundation teardown can't
     ///    deadlock AppKit termination
     /// 3. graceful terminate + hard exit fallback — death within ~2s regardless
-    func quitGracefully() {
+    @objc func showSettings() {
+        SettingsWindowController.shared.show()
+    }
+
+    @objc func quitGracefully() {
         if let statusItem {
             NSStatusBar.system.removeStatusItem(statusItem)
             self.statusItem = nil
