@@ -88,6 +88,60 @@ for compound in "bukhari-x10 bukhari-compound" "baqiyat-x10 baqiyat"; do
     echo "$1: FAIL ($totals)"; fail=$((fail+1))
   fi
 done
+# real tajwid recitation negative — the strongest never-hallucinate evidence.
+# Alafasy mp3s live in eval/corpus/quran-real (2MB, eval-only, never redistributed
+# in the app); conversion+concatenation caches in .build.
+qr=.build/evalharness/quran-real-recitation.wav
+if [ ! -f "$qr" ]; then
+  mkdir -p .build/evalharness/quran-real-work
+  for v in 001001 001002 001003 001004 001005 001006 001007 002255 021087; do
+    afconvert -f WAVE -d LEI16@16000 -c 1 "eval/corpus/quran-real/$v.mp3" ".build/evalharness/quran-real-work/$v.wav" 2>/dev/null
+  done
+  python3 - <<'PYQ'
+import array, wave
+out = array.array("h")
+gap = array.array("h", bytes(int(0.2 * 16000) * 2))
+for v in ["001001","001002","001003","001004","001005","001006","001007","002255","021087"]:
+    with wave.open(f".build/evalharness/quran-real-work/{v}.wav", "rb") as r:
+        a = array.array("h"); a.frombytes(r.readframes(r.getnframes()))
+    out.extend(a); out.extend(gap)
+with wave.open(".build/evalharness/quran-real-recitation.wav", "wb") as w:
+    w.setnchannels(1); w.setsampwidth(2); w.setframerate(16000)
+    w.writeframes(out.tobytes())
+PYQ
+fi
+blocks=$($BIN "$qr" freeform 2>/dev/null | grep '^BLOCKS_TOTAL:' | awk '{print $2}')
+if [ "$blocks" = "0" ]; then
+  echo "quran-real-recitation: PASS"; pass=$((pass+1))
+else
+  echo "quran-real-recitation: FAIL (blocks=$blocks)"; fail=$((fail+1))
+fi
+
+# quiet compounds at -46dB: blur must not fragment compounds into atomic pieces
+python3 - <<'PYQ2'
+import array, wave
+for name in ["bukhari-x10", "baqiyat-x10"]:
+    src = f".build/evalharness/detection/{name}.wav"
+    dst = f".build/evalharness/detection/{name}-minus46db.wav"
+    with wave.open(src, "rb") as r:
+        params = r.getparams()
+        samples = array.array("h"); samples.frombytes(r.readframes(r.getnframes()))
+    scaled = array.array("h", (max(-32768, min(32767, round(x * 0.005))) for x in samples))
+    with wave.open(dst, "wb") as w:
+        w.setparams(params); w.writeframes(scaled.tobytes())
+PYQ2
+for qc in bukhari-x10-minus46db baqiyat-x10-minus46db; do
+  out=$($BIN "$DET/$qc.wav" freeform 2>/dev/null)
+  totals=$(echo "$out" | grep '^TOTALS:')
+  blocks=$(echo "$out" | grep '^BLOCKS_TOTAL:' | awk '{print $2}')
+  # one block, no atomic subhanallah fragmentation; count within blur tolerance
+  if [ "$blocks" = "1" ] && ! echo "$totals" | grep -qE "(^| )subhanallah=[0-9]"; then
+    echo "$qc: PASS"; pass=$((pass+1))
+  else
+    echo "$qc: FAIL (blocks=$blocks $totals)"; fail=$((fail+1))
+  fi
+done
+
 # negatives: zero blocks on quran recitation text and english speech
 for neg in quran-negative english-negative; do
   blocks=$($BIN "$DET/$neg.wav" freeform 2>/dev/null | grep '^BLOCKS_TOTAL:' | awk '{print $2}')

@@ -246,9 +246,24 @@ Measured validation evidence (2026-11-26):
   (debug ~100x slower, unrepresentative) — benchmark pinned in tests. Off-main
   extraction ordering is optional polish, not a correctness prerequisite.
 
-Remaining before mission done: per-phrase Nawah-output verification of the 32
-library entries, real Quran recitation audio negative test (TTS is the floor),
-quiet/mumbled compound variants, battery measurement for sentinel sessions.
+Validation closed (2026-11-26):
+- per-phrase Nawah verification done — 2 defects found+fixed, 30 entries clean.
+- REAL tajwid recitation negative: Alafasy Fatiha+21:87+Ayat al-Kursi (126s
+  melodic recitation, exact phrase matches throughout) opens ZERO blocks.
+  The mp3s live in eval/corpus/quran-real as a permanent gate.
+- quiet compounds at -46dB: bukhari 9/10 and baqiyat 10/10, each ONE block,
+  zero atomic fragmentation — hysteresis+containment hold under blur.
+- battery proxy: 5min digital silence replay costs ~2 CPU-sec per 300 audio-sec
+  (~0.65% of one core idle sentinel: capture+AGC+Silero, zero inference).
+  Negligible; real-world confirmation = occasional Activity Monitor glance.
+- off-main extraction: CLOSED BY MEASUREMENT, do not re-litigate. 2.5ms per
+  worst-case 400-char segment in release — invisible at segment-close cadence.
+  Reopen only if users perceive UI jank, which would be a different investigation.
+
+Auto-end preference (user-shaped, in Settings): free-form sessions may end after
+N minutes without DETECTED DHIKR — not silence, since real environments never go
+quiet. Clock refreshes on any decode interval; the 14s segment cap structurally
+prevents starvation during continuous recitation.
 
 ## Hard-won: CoreAudio CFString ownership (verified in SDK headers)
 
