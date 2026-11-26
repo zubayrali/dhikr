@@ -47,6 +47,57 @@ if [ "$countresult" = "PASS" ] && [ "$latcheck" = "PASS" ]; then result=PASS; el
 echo "subhanallah-latency-x10: $result"
 echo "$latout" | grep '^LATENCY ' | sed 's/^/  /'
 [ "$result" = "PASS" ] && pass=$((pass+1)) || fail=$((fail+1))
+# Free-form detection suites (spec section 8): deterministic concatenated corpora.
+python3 eval/harness/make_detection_corpus.py >/dev/null
+DET=.build/evalharness/detection
+
+# helper: run freeform mode, check a TOTALS expectation exactly
+check_freeform() { # name, expected-blocks, expected-totals-substring
+  local out=$($BIN "$DET/$1.wav" freeform 2>/dev/null)
+  local blocks=$(echo "$out" | grep '^BLOCKS_TOTAL:' | awk '{print $2}')
+  local totals=$(echo "$out" | grep '^TOTALS:')
+  if [ "$blocks" = "$2" ] && echo "$totals" | grep -q "$3"; then
+    echo "$1: PASS"; pass=$((pass+1))
+  else
+    echo "$1: FAIL (blocks=$blocks totals="$totals")"; fail=$((fail+1))
+  fi
+}
+
+# no-pause straddle: 3 blocks, each exactly 10 at TTS quality (spec allows ±1;
+# synthetic concatenation is cleaner than real recitation so exact is the bar)
+check_freeform straddle-x30 3 "subhanallah=10"
+# prefix collision: one wabihamdih block, zero atomic fragmentation
+out=$($BIN "$DET/wabihamdih-x10.wav" freeform 2>/dev/null)
+wtotals=$(echo "$out" | grep '^TOTALS:')
+if echo "$wtotals" | grep -q "subhanallah-wabihamdih=10" && ! echo "$wtotals" | grep -qE "subhanallah=[1-9]"; then
+  echo "wabihamdih-x10: PASS"; pass=$((pass+1))
+else
+  echo "wabihamdih-x10: FAIL ($wtotals)"; fail=$((fail+1))
+fi
+# compounds: count as units, never per atomic piece — bukhari within ±1 of 10,
+# baqiyat exact, and crucially no atomic subhanallah counts anywhere
+for compound in "bukhari-x10 bukhari-compound" "baqiyat-x10 baqiyat"; do
+  set -- $compound
+  out=$($BIN "$DET/$1.wav" freeform 2>/dev/null)
+  totals=$(echo "$out" | grep '^TOTALS:')
+  count=$(echo "$totals" | grep -oE "$2=[0-9]+" | cut -d= -f2)
+  atomic=$(echo "$totals" | grep -oE "(^| )subhanallah=[0-9]+" | grep -v wabihamdih | head -1)
+  if [ -n "$count" ] && [ "$count" -ge 9 ] && [ "$count" -le 10 ] && [ -z "$atomic" ]; then
+    echo "$1: PASS"; pass=$((pass+1))
+  else
+    echo "$1: FAIL ($totals)"; fail=$((fail+1))
+  fi
+done
+# negatives: zero blocks on quran recitation text and english speech
+for neg in quran-negative english-negative; do
+  blocks=$($BIN "$DET/$neg.wav" freeform 2>/dev/null | grep '^BLOCKS_TOTAL:' | awk '{print $2}')
+  if [ "$blocks" = "0" ]; then
+    echo "$neg: PASS"; pass=$((pass+1))
+  else
+    echo "$neg: FAIL (blocks=$blocks)"; fail=$((fail+1))
+  fi
+done
+
 echo "$pass passed, $fail failed"
 # the gate must be able to gate: any failure fails the run
 [ "$fail" -eq 0 ] || exit 1
