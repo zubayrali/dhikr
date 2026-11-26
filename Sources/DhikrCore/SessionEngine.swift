@@ -66,6 +66,17 @@ public struct SessionEngine: Sendable {
         return drain()
     }
 
+
+    /// Count repetitions in a whole-segment partial transcript without mutating
+    /// the committed positional scan. This is deliberately a fresh scan: partial
+    /// snapshots are re-transcribed from the segment start on every pass.
+    public func volatileMatchCount(in text: String) -> Int {
+        guard let dhikr = currentDhikr, !completed, !paused else { return 0 }
+        let compact = ArabicNormalize.compact(text)
+        guard !compact.isEmpty else { return 0 }
+        return DhikrMatcher.bestMatch(compactTranscript: compact, compactTargets: dhikr.compactForms)?.count ?? 0
+    }
+
     /// Manual tap — same pipeline as a voice repetition.
     public mutating func tap() -> [SessionEvent] {
         guard !paused, !completed else { return [] }
@@ -93,20 +104,8 @@ public struct SessionEngine: Sendable {
         // rep + head of the next), consuming extra characters and decapitating the
         // following repetition. Match count is the primary signal — the form the user
         // is actually reciting produces the most matches; exactness breaks ties.
-        var total = 0
-        var consumedUpTo = 0
-        var bestExact = -1
-        for form in dhikr.compactForms {
-            let matches = DhikrMatcher.findMatches(compactTranscript: compact, compactTarget: form)
-            let exactCount = matches.filter(\.exact).count
-            guard !matches.isEmpty else { continue }
-            if matches.count > total || (matches.count == total && exactCount > bestExact) {
-                total = matches.count
-                consumedUpTo = matches.last!.end
-                bestExact = exactCount
-            }
-        }
-        guard total > 0 else {
+        let best = DhikrMatcher.bestMatch(compactTranscript: compact, compactTargets: dhikr.compactForms)
+        guard let best, best.count > 0 else {
             // keep only tail of pending that could be a partial repetition start
             let keep = maxFormLength(dhikr)
             if compact.count > keep * 2 {
@@ -115,8 +114,8 @@ public struct SessionEngine: Sendable {
             return []
         }
         // drop consumed text; keep the tail for partial-repetition continuity
-        pendingTranscript = String(compact.dropFirst(consumedUpTo))
-        return increment(by: total)
+        pendingTranscript = String(compact.dropFirst(best.consumedUpTo))
+        return increment(by: best.count)
     }
 
     private func maxFormLength(_ dhikr: Dhikr) -> Int {

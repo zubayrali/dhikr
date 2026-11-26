@@ -89,6 +89,27 @@ final class SessionEngineTests: XCTestCase {
         XCTAssertEqual(engine.currentCount, 0)
     }
 
+    func testVolatileMatchCountDoesNotMutateCommittedState() {
+        var engine = SessionEngine(single: DhikrLibrary.dhikr("subhanallah")!, target: 33)
+        let volatile = engine.volatileMatchCount(in: "سبحان الله سبحان الله")
+        XCTAssertEqual(volatile, 2)
+        XCTAssertEqual(engine.currentCount, 0)
+
+        _ = engine.ingestTranscript("سبحان الله ")
+        XCTAssertEqual(engine.currentCount, 1)
+    }
+
+    func testVolatileMatchCountRejectsIncompletePhrase() {
+        let engine = SessionEngine(single: DhikrLibrary.dhikr("subhanallah")!, target: 33)
+        XCTAssertEqual(engine.volatileMatchCount(in: "سبحان"), 0)
+    }
+
+    func testVolatileMatchCountRespectsPause() {
+        var engine = SessionEngine(single: DhikrLibrary.dhikr("subhanallah")!, target: 33)
+        engine.pause()
+        XCTAssertEqual(engine.volatileMatchCount(in: "سبحان الله"), 0)
+    }
+
     func testManualAdvanceSkipsStep() {
         var engine = SessionEngine(set: tasbihSet())
         let events = engine.advance()

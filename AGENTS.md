@@ -151,48 +151,72 @@ If Silero is missing and EnergyVAD is the fallback, AGC is disabled: boosting a
   actual repetitions can exceed 100. Use transcript coverage and exact synthetic
   attenuation tests as stronger evidence.
 
-## NEXT MISSION: real-time count feedback (live counting)
+## Live counting (completed, do not regress)
 
-Problem: count updates are structurally delayed. Transcription only starts when a
-segment CLOSES — 800ms hangover after the user pauses, or the 14s forced cap
-during continuous recitation. Mid-dhikr the counter looks dead for many seconds.
+Count feedback is no longer structurally delayed until segment close. The pipeline
+now supports volatile mid-segment partial transcription while preserving
+SessionEngine as the only committed-count authority.
 
-Design (approved direction, implement test-first, validate in harness):
-1. **Mid-segment partial transcription**: while a segment is open, snapshot the
-   in-progress audio every ~750ms-1s of new voiced audio and transcribe the
-   snapshot on the serialized inference chain. Partials are DROPPABLE — if
-   inference is busy, skip the pass; never queue a backlog.
-2. **Volatile count semantics**: partial transcripts must NEVER enter the
-   SessionEngine positional event stream as committed events. For the open
-   segment, re-match the whole partial transcript from scratch each pass
-   (fresh scan); displayed count = committed count at segment start + matches
-   in latest partial. When the segment closes, the full transcription is
-   authoritative and commits through the existing path. Inspect DhikrMatcher /
-   SessionEngine scan-state interaction before choosing the overlay shape.
-3. **Monotonic UX invariant**: published count must practically never decrease.
-   Partial matching should be conservative — drop candidate repetitions ending
-   within ~300-500ms of the audio tail (incomplete-word risk), so final close
-   only ever adds. If final close ever counts lower than a partial, investigate
-   rather than silently stepping backwards.
-4. **Cost envelope**: worst case one ~15s transcription (~100ms M-series) per
-   second ≈ 10% of one core. Acceptable; do NOT rearchitect to incremental
-   streaming ASR — overkill. Nawah is not causal-friendly; re-transcribing the
-   open segment snapshot is the pragmatic design.
-5. **Edge cases**: forced cap splits can straddle a repetition (existing
-   behavior — do not regress); skip partials for segments shorter than ~1s;
-   AGC/Silero ordering unchanged.
-6. **Validation**: harness must measure COUNT LATENCY (time from repetition end
-   to first count update) in addition to final accuracy. Final counts must not
-   regress: 8/8 corpus + recording replays. This is the "mid-segment partial
-   passes" lever already documented below — now user-prioritized.
+**Architecture (hard-won invariants):**
+- `SpeechSegmenter` assigns stable segment ids and emits them on
+  `speechStarted`, `segment`, `speechEnded`, and `segmentRebased`. Forced cap
+  continuations get a fresh id via `segmentRebased`; do not treat them as normal
+  speech starts/ends.
+- Open segments expose `openSegmentSnapshot(trimmingTailMs:)` and
+  `openSegmentVoicedFrames`. Live partials snapshot the whole open segment after
+  ~1s of new voiced audio (`PartialTranscriptionScheduler`, 31 frames), skip
+  segments whose safety-trimmed snapshot is under ~1s, and trim the newest 400ms
+  before transcription so incomplete words at the audio tail cannot count early.
+- Partial inference is droppable: it runs only when the serialized inference
+  chain is idle. If busy, that pass is dropped and the scheduler waits for another
+  interval of new voiced audio; partials must never queue a backlog or run
+  back-to-back under load. Final segment inference remains serialized
+  and authoritative. The inference chain is intentionally preserved across
+  sessions so old inference cannot overlap the non-thread-safe transcriber;
+  session generations only suppress stale events.
+- Partial transcripts travel as `.partialTranscript(text, segmentID:)` and never
+  enter `SessionEngine.ingestTranscript`. `SessionEngine.volatileMatchCount`
+  performs a fresh whole-transcript scan using the same `DhikrMatcher.bestMatch`
+  form-selection logic as committed ingestion.
+- `LiveCountOverlay` is the pure volatile-count state machine. Closed segments
+  keep their latest partial as a placeholder until that exact segment id's final
+  transcript commits; open segments add their fresh partial count; taps commit
+  immediately without clearing open partials. Published counts are monotonic
+  within a step. Step transitions reset the overlay.
+- **Forced-cap trap:** pre-cap partials scanned the whole unsplit segment, but
+  the cap later partitions that audio into emitted prefix + continuation. Those
+  matches cannot be conservatively attributed to the emitted prefix, so
+  `rebaseSegment` discards the pre-cap partial placeholder. The monotonic display
+  holds while final inference catches up; carrying it forward can double-count.
+- Empty final transcripts still emit `.transcript` events. They are lifecycle
+  completions, not just text — without them stale placeholders would never retire.
+- Regression diagnostics: if a final commit lowers the overlay's estimated count
+  relative to its pre-commit estimate, SessionController logs
+  `live-count-regression` into the session recording. Do not silently step the
+  published count backwards.
 
-THEN after live counting ships: free-form dhikr auto-detection (score segments
-against the full adhkar library, confidence-gated lock-in, longest-match wins,
-never hallucinate on noise).
+**Validation evidence (2026-11-26):**
+- `swift test`: 70/70 pass.
+- `eval/harness/run-corpus.sh`: 9/9 pass, including the deterministic latency case.
+- Latency corpus: exact-boundary concatenated subhanallah x10. Count latency
+  median ~0.77s, p90/max ~1.12s, 10/10 measured, `LATENCY_CHECK: PASS`.
+  The gate is intentionally generous (median ≤2s, max ≤3s, at least one partial
+  count update) and exists because final count accuracy alone cannot detect a
+  no-live-feedback regression.
+- Real 473s quiet/mumbled istighfar recording replay: final COUNT 101 both with
+  partials on and `PIPELINE_PARTIALS=0`; partials produced live updates throughout
+  continuous stretches without changing final accuracy.
+- Harness virtual-time model: transcription duration is measured offline, then
+  serialized on the audio clock (`inferenceQueueEnd`). This simulates real-time
+  partial/final contention without replaying audio at 1x speed.
+- `PIPELINE_PARTIALS=0` remains the ablation switch; do not remove it.
 
-**(superseded ordering note)** free-form dhikr auto-detection — score
-each segment against the full adhkar library in parallel, confidence-gated
-lock-in, longest-match wins for prefix collisions, never hallucinate on noise.
+## NEXT MISSION: free-form dhikr auto-detection
+
+Score each segment against the full adhkar library, confidence-gated lock-in,
+longest-match wins for prefix collisions, never hallucinate on noise. Live
+counting is now the baseline experience and must not regress while detection is
+built.
 
 ## Previously completed
 

@@ -60,7 +60,7 @@ final class PipelineTests: XCTestCase {
         pcm += [Float](repeating: 0.0001, count: 16000)
         for frame in c.feed(pcm) {
             for output in seg.feed(frame: frame, speechProbability: vad.score(frame: frame)) {
-                if case .segment(let s) = output { segments.append(s) }
+                if case .segment(let s, segmentID: _) = output { segments.append(s) }
             }
         }
         XCTAssertEqual(segments.count, 1)

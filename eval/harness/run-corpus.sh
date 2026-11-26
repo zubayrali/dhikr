@@ -33,4 +33,18 @@ PYGEN
 result=$($BIN "$quiet" istighfar 10 2>/dev/null | grep -oE "(PASS|FAIL)$")
 echo "istighfar-x10-minus54db: $result"
 [ "$result" = "PASS" ] && pass=$((pass+1)) || fail=$((fail+1))
+
+# Deterministic live-count latency case: one trimmed TTS repetition concatenated
+# with exact boundary timestamps. Count accuracy still gates PASS/FAIL; latency
+# distribution is printed as the mission's compass for real-time feedback.
+python3 eval/harness/make_latency_corpus.py >/dev/null
+latwav=.build/evalharness/latency/subhanallah-latency-x10.wav
+latjson=.build/evalharness/latency/subhanallah-latency-x10.json
+latout=$($BIN "$latwav" subhanallah 10 "$latjson" 2>/dev/null)
+countresult=$(echo "$latout" | grep '^COUNT:' | grep -oE "(PASS|FAIL)$" | tail -1)
+latcheck=$(echo "$latout" | grep -oE 'LATENCY_CHECK: (PASS|FAIL)' | awk '{print $2}')
+if [ "$countresult" = "PASS" ] && [ "$latcheck" = "PASS" ]; then result=PASS; else result=FAIL; fi
+echo "subhanallah-latency-x10: $result"
+echo "$latout" | grep '^LATENCY ' | sed 's/^/  /'
+[ "$result" = "PASS" ] && pass=$((pass+1)) || fail=$((fail+1))
 echo "$pass passed, $fail failed"

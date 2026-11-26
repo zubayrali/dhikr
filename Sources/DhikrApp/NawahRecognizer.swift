@@ -6,6 +6,11 @@ import DhikrCore
 /// transcription → transcript events. Inference runs serialized off the audio thread.
 final class NawahRecognizer: @unchecked Sendable, DhikrRecognizer {
 
+    private enum InferenceKind {
+        case final
+        case partial
+    }
+
     private let vad: VADScoring
     private let transcriber: SegmentTranscriber
     private let agcEnabled: Bool
@@ -47,6 +52,16 @@ final class NawahRecognizer: @unchecked Sendable, DhikrRecognizer {
     /// serializes start/stop — end-of-session stop() races new-session start()
     /// (both fire from independent Tasks); chaining guarantees execution order
     private var lifecycleChain: Task<Void, Never>?
+    /// guards inference bookkeeping shared by the audio thread and inference tasks
+    private let inferenceLock = NSLock()
+    private var inferencePendingCount = 0
+    private var eventGeneration = 0
+
+    /// live-count partial passes: one second of new voiced audio, with the newest
+    /// 400ms trimmed away so incomplete words at the audio tail cannot count early.
+    private var partialScheduler = PartialTranscriptionScheduler(intervalFrames: 31, minimumVoicedFrames: 31)
+    private let partialSafetyTailMs = 400
+    private let partialMinimumSnapshotSamples = 16000
 
     init(vad: VADScoring = EnergyVAD(), transcriber: SegmentTranscriber, agcEnabled: Bool = true) {
         self.vad = vad
@@ -84,10 +99,11 @@ final class NawahRecognizer: @unchecked Sendable, DhikrRecognizer {
         // fresh pipeline state for every session — leftover frames/segmenter state
         // from the previous session corrupt the new one's first seconds
         makeStream()
-        inferenceChain = nil
+        resetInferenceStateForNewSession()
         chunker = FrameChunker()
         agc = AutomaticGainControl()
         vad.reset()
+        partialScheduler.reset()
         // tuned against real continuous fast recitation (eval replay):
         // 800ms hangover bridges mumbled low-energy gaps; 0.3 threshold admits
         // low-confidence quiet speech while Silero's spectral detector rejects noise
@@ -136,8 +152,8 @@ final class NawahRecognizer: @unchecked Sendable, DhikrRecognizer {
         // flush any partial segment through inference so the tail of recitation counts
         let tail = segmenter.flush()
         for output in tail {
-            if case .segment(let samples) = output {
-                enqueueInference(samples)
+            if case .segment(let samples, segmentID: let segmentID) = output {
+                enqueueInference(samples, segmentID: segmentID, kind: .final)
             }
         }
     }
@@ -181,32 +197,96 @@ final class NawahRecognizer: @unchecked Sendable, DhikrRecognizer {
             let prob = vad.score(frame: gainedFrame)
             for output in segmenter.feed(frame: gainedFrame, speechProbability: prob) {
                 switch output {
-                case .speechStarted:
-                    continuation.yield(.speechStarted)
-                case .speechEnded:
-                    continuation.yield(.speechEnded)
-                case .segment(let samples):
+                case .speechStarted(segmentID: let segmentID):
+                    continuation.yield(.speechStarted(segmentID: segmentID))
+                case .speechEnded(segmentID: let segmentID):
+                    continuation.yield(.speechEnded(segmentID: segmentID))
+                case .segmentRebased(segmentID: let segmentID):
+                    continuation.yield(.segmentRebased(segmentID: segmentID))
+                case .segment(let samples, segmentID: let segmentID):
                     recorder?.log("segment", "\(samples.count) samples (\(samples.count / 16000)s)")
-                    enqueueInference(samples)
+                    enqueueInference(samples, segmentID: segmentID, kind: .final)
                 }
             }
+            schedulePartialIfNeeded()
         }
     }
 
-    private func enqueueInference(_ samples: [Float]) {
+    private func schedulePartialIfNeeded() {
+        let snapshot = segmenter.openSegmentSnapshot(trimmingTailMs: partialSafetyTailMs)
+        let eligible = (snapshot?.count ?? 0) >= partialMinimumSnapshotSamples
+        guard partialScheduler.observe(
+            segmentID: segmenter.openSegmentID,
+            voicedFrames: segmenter.openSegmentVoicedFrames,
+            snapshotIsEligible: eligible,
+            inferenceBusy: inferenceBusy()
+        ), let snapshot, let segmentID = segmenter.openSegmentID else { return }
+
+        recorder?.log("partial", "\(snapshot.count) samples (\(snapshot.count / 16000)s)")
+        enqueueInference(snapshot, segmentID: segmentID, kind: .partial)
+    }
+
+
+    private func resetInferenceStateForNewSession() {
+        inferenceLock.lock()
+        eventGeneration += 1
+        inferenceLock.unlock()
+    }
+
+    private func inferenceBusy() -> Bool {
+        inferenceLock.lock()
+        defer { inferenceLock.unlock() }
+        return inferencePendingCount > 0
+    }
+
+    private func adjustInferencePending(by delta: Int) {
+        inferenceLock.lock()
+        inferencePendingCount = max(0, inferencePendingCount + delta)
+        inferenceLock.unlock()
+    }
+
+    private func currentGeneration() -> Int {
+        inferenceLock.lock()
+        defer { inferenceLock.unlock() }
+        return eventGeneration
+    }
+
+    private func isCurrentGeneration(_ generation: Int) -> Bool {
+        inferenceLock.lock()
+        defer { inferenceLock.unlock() }
+        return eventGeneration == generation
+    }
+
+    private func enqueueInference(_ samples: [Float], segmentID: Int, kind: InferenceKind) {
         // chain onto prior inference so segments transcribe in order, one at a time
+        adjustInferencePending(by: 1)
+        let generation = currentGeneration()
         let prior = inferenceChain
         inferenceChain = Task { [weak self] in
             await prior?.value
             guard let self else { return }
+            defer { self.adjustInferencePending(by: -1) }
             do {
                 let text = try await self.transcriber.transcribe(samples: samples)
-                self.recorder?.log("transcript", text.isEmpty ? "(empty)" : text)
-                if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    self.continuation.yield(.transcript(text))
+                guard self.isCurrentGeneration(generation) else { return }
+                switch kind {
+                case .final:
+                    self.recorder?.log("transcript", text.isEmpty ? "(empty)" : text)
+                    self.continuation.yield(.transcript(text, segmentID: segmentID))
+                case .partial:
+                    self.recorder?.log("partial-transcript", text.isEmpty ? "(empty)" : text)
+                    self.continuation.yield(.partialTranscript(text, segmentID: segmentID))
                 }
             } catch {
-                self.continuation.yield(.error(error.localizedDescription))
+                guard self.isCurrentGeneration(generation) else { return }
+                switch kind {
+                case .final:
+                    self.continuation.yield(.error(error.localizedDescription))
+                case .partial:
+                    // partials are best-effort display hints; never surface a transient
+                    // partial failure as a recognition error when the final pass may succeed
+                    self.recorder?.log("partial-error", error.localizedDescription)
+                }
             }
         }
     }

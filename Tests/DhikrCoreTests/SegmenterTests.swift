@@ -56,7 +56,7 @@ final class SegmenterTests: XCTestCase {
         for _ in 0..<5 { out.append(contentsOf: seg.feed(frame: frame, speechProbability: 0.1)) }
         out.append(contentsOf: feed(&seg, voicedCount: 10, thenSilent: 16))
         for o in out {
-            if case .segment(let samples) = o {
+            if case .segment(let samples, segmentID: _) = o {
                 // pre-roll frames should be included: more samples than voiced frames alone
                 XCTAssertGreaterThan(samples.count, 10 * 512)
                 return
@@ -89,7 +89,7 @@ final class SegmenterCapTests: XCTestCase {
             let energy: Float = (i == 50) ? 0.02 : loud
             let frame = [Float](repeating: energy, count: 512)
             for output in seg.feed(frame: frame, speechProbability: 0.9) {
-                if case .segment(let s) = output {
+                if case .segment(let s, segmentID: _) = output {
                     segments.append((totalSamplesFed, s.count))
                 }
             }

@@ -17,6 +17,8 @@ final class SessionController: ObservableObject {
     @Published var inputDevices: [AudioDeviceManager.InputDevice] = []
     @Published var inputUsesSystemDefault = true
     @Published var selectedInputUID: String?
+    /// committed count + volatile partial-count overlay; what the user sees
+    @Published var displayedCount = 0
 
     var onCountChange: ((Int) -> Void)?
     var onMilestone: (() -> Void)?
@@ -29,6 +31,7 @@ final class SessionController: ObservableObject {
     private var recognizer: DhikrRecognizer?
     private var eventTask: Task<Void, Never>?
     private let store = DhikrStore()
+    private var countOverlay = LiveCountOverlay()
     private var sessionStartedAt = Date()
     private var currentSetName = ""
 
@@ -88,6 +91,7 @@ final class SessionController: ObservableObject {
         currentSetIdValue = set.id
         store.clearUnfinished()
         unfinished = nil
+        resetLiveCount()
         startListening()
     }
 
@@ -98,6 +102,7 @@ final class SessionController: ObservableObject {
         currentSetIdValue = "single-\(dhikr.id)-\(target)" 
         store.clearUnfinished()
         unfinished = nil
+        resetLiveCount()
         startListening()
     }
 
@@ -108,11 +113,15 @@ final class SessionController: ObservableObject {
         currentSetName = u.setName
         currentSetIdValue = u.setId
         unfinished = nil
+        resetLiveCount()
         startListening()
     }
 
     func tap() {
         guard let events = engine?.tap() else { return }
+        let committed = countValue(in: events) ?? engine?.currentCount ?? 0
+        countOverlay.tap(committedCount: committed)
+        publishDisplayedCount(logKind: "count")
         publish(events)
     }
 
@@ -180,22 +189,50 @@ final class SessionController: ObservableObject {
 
     private func handle(_ event: RecognitionEvent) {
         switch event {
-        case .transcript(let text):
+        case .transcript(let text, segmentID: let segmentID):
             lastTranscript = text
-            if let events = engine?.ingestTranscript(text + " ") {
-                if events.isEmpty {
-                    (recognizer as? NawahRecognizer)?.logEvent("nomatch", String(text.prefix(80)))
-                }
-                publish(events)
+            guard let events = engine?.ingestTranscript(text + " ") else { return }
+            if events.isEmpty, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                (recognizer as? NawahRecognizer)?.logEvent("nomatch", String(text.prefix(80)))
             }
-        case .partialTranscript(let text):
+
+            // If this transcript crosses a target, SessionEngine has already advanced;
+            // the countChanged event is the authoritative count for the step this
+            // segment belonged to. The overlay is retired before the advance reset.
+            let committed = countValue(in: events) ?? engine?.currentCount ?? 0
+            let priorEstimated = countOverlay.estimatedCount
+            countOverlay.commitTranscript(segmentID: segmentID, committedCount: committed)
+            if countOverlay.estimatedCount < priorEstimated {
+                (recognizer as? NawahRecognizer)?.logEvent(
+                    "live-count-regression",
+                    "before=\(priorEstimated) after=\(countOverlay.estimatedCount) segment=\(segmentID)"
+                )
+            }
+            publishDisplayedCount(logKind: countValue(in: events) == nil ? nil : "count")
+            publish(events)
+
+        case .partialTranscript(let text, segmentID: let segmentID):
             lastTranscript = text
+            guard let engine else { return }
+            let before = countOverlay.publishedCount
+            countOverlay.updatePartial(
+                segmentID: segmentID,
+                matches: engine.volatileMatchCount(in: text)
+            )
+            if countOverlay.publishedCount != before {
+                publishDisplayedCount(logKind: "live-count")
+            }
+
+        case .speechStarted(segmentID: let segmentID):
+            countOverlay.beginSegment(segmentID)
+        case .speechEnded(segmentID: let segmentID):
+            countOverlay.endSegment(segmentID)
+        case .segmentRebased(segmentID: let segmentID):
+            countOverlay.rebaseSegment(segmentID)
         case .error(let msg):
             lastTranscript = "error: \(msg)"
         case .deviceChanged(let name):
             inputDeviceName = name
-        case .speechStarted, .speechEnded:
-            break
         }
     }
 
@@ -212,14 +249,36 @@ final class SessionController: ObservableObject {
 
     // MARK: - events + persistence
 
+    private func resetLiveCount() {
+        countOverlay.reset(
+            step: engine?.currentStep ?? 0,
+            committedCount: engine?.currentCount ?? 0
+        )
+        publishDisplayedCount()
+    }
+
+    private func countValue(in events: [SessionEvent]) -> Int? {
+        var result: Int?
+        for event in events {
+            if case .countChanged(_, let count) = event { result = count }
+        }
+        return result
+    }
+
+    private func publishDisplayedCount(logKind: String? = nil) {
+        displayedCount = countOverlay.publishedCount
+        onCountChange?(displayedCount)
+        if let logKind {
+            (recognizer as? NawahRecognizer)?.logEvent(logKind, "\(displayedCount)")
+        }
+    }
+
     private func publish(_ events: [SessionEvent]) {
         var counted = false
         for event in events {
             switch event {
-            case .countChanged(_, let count):
-                onCountChange?(count)
+            case .countChanged:
                 counted = true
-                (recognizer as? NawahRecognizer)?.logEvent("count", "\(count)")
             case .milestone:
                 onMilestone?()
             case .targetReached:
@@ -227,8 +286,9 @@ final class SessionController: ObservableObject {
             case .sessionCompleted:
                 finalize(persistUnfinished: false)
                 return
-            case .advanced:
-                break
+            case .advanced(let step, _):
+                countOverlay.reset(step: step, committedCount: engine?.currentCount ?? 0)
+                publishDisplayedCount()
             }
         }
         if counted { persistProgress() }
@@ -292,6 +352,8 @@ final class SessionController: ObservableObject {
         }
         listening = false
         engine = nil
+        countOverlay.reset(step: 0, committedCount: 0)
+        displayedCount = 0
         onCountChange?(0)
         refreshMeta()
     }

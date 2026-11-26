@@ -7,6 +7,18 @@ public struct DhikrMatch: Equatable, Sendable {
     public let exact: Bool
 }
 
+public struct DhikrMatchSummary: Equatable, Sendable {
+    public let count: Int
+    public let consumedUpTo: Int
+    public let exactCount: Int
+
+    public init(count: Int, consumedUpTo: Int, exactCount: Int) {
+        self.count = count
+        self.consumedUpTo = consumedUpTo
+        self.exactCount = exactCount
+    }
+}
+
 /// Counts repetitions of a dhikr in compacted transcript text.
 ///
 /// Design: strict left-to-right positional scanning with fixed-start alignment,
@@ -57,6 +69,31 @@ public struct DhikrMatcher: Sendable {
             }
         }
         return results
+    }
+
+    /// Score all accepted compact forms of a dhikr and select the form that
+    /// produces the most sequential matches. Exactness breaks ties. Shared by
+    /// committed ingestion and volatile fresh scans so both use identical matching.
+    public static func bestMatch(
+        compactTranscript: String,
+        compactTargets: [String]
+    ) -> DhikrMatchSummary? {
+        var best: DhikrMatchSummary?
+        for target in compactTargets {
+            let matches = findMatches(compactTranscript: compactTranscript, compactTarget: target)
+            let exactCount = matches.filter(\.exact).count
+            guard !matches.isEmpty else { continue }
+            let candidate = DhikrMatchSummary(
+                count: matches.count,
+                consumedUpTo: matches.last!.end,
+                exactCount: exactCount
+            )
+            if best == nil || candidate.count > best!.count ||
+                (candidate.count == best!.count && candidate.exactCount > best!.exactCount) {
+                best = candidate
+            }
+        }
+        return best
     }
 
     /// Align needle against the start of window (fixed-start, free-end).

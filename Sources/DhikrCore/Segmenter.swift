@@ -20,9 +20,11 @@ public struct SpeechSegmenter: Sendable {
     }
 
     public enum Output {
-        case segment([Float])       // complete speech segment, PCM samples
-        case speechStarted
-        case speechEnded
+        case segment(samples: [Float], segmentID: Int)  // complete speech segment, PCM samples
+        case speechStarted(segmentID: Int)
+        case speechEnded(segmentID: Int)
+        /// forced cap split: prior segment emitted, speech continues under a new id
+        case segmentRebased(segmentID: Int)
     }
 
     private let config: Config
@@ -31,9 +33,17 @@ public struct SpeechSegmenter: Sendable {
     private var silentRun = 0
     private var segment: [[Float]] = []
     private var segmentEnergies: [Float] = []
+    private var segmentVoiced: [Bool] = []
     private var preRoll: [[Float]] = []
+    private var preRollVoiced: [Bool] = []
     private var totalFrames = 0
     private var speechLenAtLastVoiced = 0
+    private var nextSegmentID = 1
+
+    /// identity of the currently open segment; nil outside speech
+    public private(set) var openSegmentID: Int?
+    /// voiced frames inside the currently open segment (not wall-clock frames)
+    public private(set) var openSegmentVoicedFrames = 0
 
     private static let frameMs = 32  // 512 samples at 16kHz
 
@@ -45,6 +55,16 @@ public struct SpeechSegmenter: Sendable {
         max(1, Int((Double(ms) / Double(Self.frameMs)).rounded()))
     }
 
+    /// Current in-progress audio, optionally with the newest tail removed.
+    /// The tail trim is the live-count safety margin: matching never sees the
+    /// final few hundred milliseconds where a repetition may be incomplete.
+    public func openSegmentSnapshot(trimmingTailMs: Int = 0) -> [Float]? {
+        guard inSpeech, openSegmentID != nil else { return nil }
+        let trimFrames = trimmingTailMs <= 0 ? 0 : msToFrames(trimmingTailMs)
+        let keep = max(0, segment.count - trimFrames)
+        return segment.prefix(keep).flatMap { $0 }
+    }
+
     /// Feed one VAD frame. Returns outputs produced by this frame (possibly none).
     public mutating func feed(frame: [Float], speechProbability: Float) -> [Output] {
         var out: [Output] = []
@@ -52,8 +72,12 @@ public struct SpeechSegmenter: Sendable {
 
         if !inSpeech {
             preRoll.append(frame)
+            preRollVoiced.append(voiced)
             let keep = msToFrames(config.preRollMs) + config.startFrames
-            if preRoll.count > keep { preRoll.removeFirst(preRoll.count - keep) }
+            if preRoll.count > keep {
+                preRoll.removeFirst(preRoll.count - keep)
+                preRollVoiced.removeFirst(preRollVoiced.count - keep)
+            }
 
             voicedRun = voiced ? voicedRun + 1 : 0
             if voicedRun >= config.startFrames {
@@ -65,16 +89,24 @@ public struct SpeechSegmenter: Sendable {
                     for x in frame { sq += x * x }
                     return (sq / Float(max(1, frame.count))).squareRoot()
                 }
+                segmentVoiced = preRollVoiced
+                openSegmentVoicedFrames = segmentVoiced.reduce(0) { $0 + ($1 ? 1 : 0) }
                 preRoll = []
+                preRollVoiced = []
                 totalFrames = voicedRun
                 speechLenAtLastVoiced = voicedRun
-                out.append(.speechStarted)
+                let id = nextSegmentID
+                nextSegmentID += 1
+                openSegmentID = id
+                out.append(.speechStarted(segmentID: id))
             }
             return out
         }
 
         // in speech
         segment.append(frame)
+        segmentVoiced.append(voiced)
+        if voiced { openSegmentVoicedFrames += 1 }
         var sq: Float = 0
         for x in frame { sq += x * x }
         segmentEnergies.append((sq / Float(max(1, frame.count))).squareRoot())
@@ -107,14 +139,21 @@ public struct SpeechSegmenter: Sendable {
                     cutIndex = i
                 }
             }
+            let closedID = openSegmentID ?? 0
             let emitted = segment[0..<cutIndex].flatMap { $0 }
             if cutIndex >= msToFrames(config.minSegmentMs) {
-                out.append(.segment(emitted))
+                out.append(.segment(samples: emitted, segmentID: closedID))
             }
             segment = Array(segment[cutIndex...])
             segmentEnergies = Array(segmentEnergies[cutIndex...])
+            segmentVoiced = Array(segmentVoiced[cutIndex...])
+            openSegmentVoicedFrames = segmentVoiced.reduce(0) { $0 + ($1 ? 1 : 0) }
             totalFrames = segment.count
             speechLenAtLastVoiced = totalFrames
+            let id = nextSegmentID
+            nextSegmentID += 1
+            openSegmentID = id
+            out.append(.segmentRebased(segmentID: id))
             // speech is ongoing: no speechEnded, stay inSpeech
             return out
         }
@@ -122,17 +161,21 @@ public struct SpeechSegmenter: Sendable {
         if silenceEnd {
             // strip trailing silence-only frames when ending by hangover,
             // but keep it simple: emit as-is (hangover tail aids decoding context)
+            let closedID = openSegmentID ?? 0
             if speechLenAtLastVoiced >= msToFrames(config.minSegmentMs) {
-                out.append(.segment(segment.flatMap { $0 }))
+                out.append(.segment(samples: segment.flatMap { $0 }, segmentID: closedID))
             }
             segment = []
             segmentEnergies = []
+            segmentVoiced = []
             totalFrames = 0
             speechLenAtLastVoiced = 0
             inSpeech = false
             voicedRun = 0
             silentRun = 0
-            out.append(.speechEnded)
+            openSegmentID = nil
+            openSegmentVoicedFrames = 0
+            out.append(.speechEnded(segmentID: closedID))
         }
         return out
     }
@@ -142,20 +185,31 @@ public struct SpeechSegmenter: Sendable {
         guard inSpeech, speechLenAtLastVoiced >= msToFrames(config.minSegmentMs) else {
             segment = []
             segmentEnergies = []
+            segmentVoiced = []
             inSpeech = false
             voicedRun = 0
             silentRun = 0
             totalFrames = 0
             speechLenAtLastVoiced = 0
+            openSegmentID = nil
+            openSegmentVoicedFrames = 0
             return []
         }
+        let closedID = openSegmentID ?? 0
         let samples = segment.flatMap { $0 }
         segment = []
+        segmentEnergies = []
+        segmentVoiced = []
         totalFrames = 0
         speechLenAtLastVoiced = 0
         inSpeech = false
         voicedRun = 0
         silentRun = 0
-        return [.segment(samples), .speechEnded]
+        openSegmentID = nil
+        openSegmentVoicedFrames = 0
+        return [
+            .segment(samples: samples, segmentID: closedID),
+            .speechEnded(segmentID: closedID),
+        ]
     }
 }
