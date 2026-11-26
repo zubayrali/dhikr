@@ -68,9 +68,12 @@ final class SessionController: ObservableObject {
     private var freeformVolatileReps = 0
     /// per-dhikr logging watermark for free-form End/Resume cycles, keyed by id
     private var freeformLoggedWatermark: [String: Int] = [:]
-    /// last evidence of speech — session start, speech starts, and transcripts
-    /// all count. Drives the auto-end-on-silence preference.
-    private var lastSpeechActivityAt = Date()
+    /// last time any dhikr was actually DETECTED (a decode path with at least
+    /// one interval) — NOT sound. Real environments never go truly quiet:
+    /// fans, speech, and music keep the VAD firing forever, so a sound-based
+    /// clock never expires. The correct semantic is inactivity of the thing
+    /// the session is for. Drives the auto-end preference.
+    private var lastDhikrActivityAt = Date()
     private var autoEndTimer: Timer?
 
     init() {
@@ -297,7 +300,6 @@ final class SessionController: ObservableObject {
         guard token == sessionToken else { return }
         switch event {
         case .transcript(let text, segmentID: let segmentID):
-            noteSpeechActivity()
             lastTranscript = text
             if freeformEngine != nil {
                 handleFreeformTranscript(text)
@@ -324,7 +326,6 @@ final class SessionController: ObservableObject {
             publish(events)
 
         case .partialTranscript(let text, segmentID: let segmentID):
-            noteSpeechActivity()
             lastTranscript = text
             if freeformEngine != nil {
                 handleFreeformPartial(text)
@@ -341,7 +342,6 @@ final class SessionController: ObservableObject {
             }
 
         case .speechStarted(segmentID: let segmentID):
-            noteSpeechActivity()
             countOverlay.beginSegment(segmentID)
         case .speechEnded(segmentID: let segmentID):
             countOverlay.endSegment(segmentID)
@@ -357,13 +357,13 @@ final class SessionController: ObservableObject {
     // MARK: - auto-end on silence (user preference, free-form only)
 
     /// Free-form sessions are sentinel-only by default — the mic never closes
-    /// and End is manual. This preference makes long silence mean the session
-    /// is over. Speech evidence: session start, segment starts, transcripts —
-    /// continuous recitation refreshes the clock via partial/final events even
-    /// inside one long segment.
+    /// and End is manual. This preference makes a long stretch with no detected
+    /// dhikr mean the session is over. The clock refreshes on decoded intervals
+    /// only — ambient sound, conversation, and music must not keep a session
+    /// alive, and continuous recitation refreshes it naturally.
     private func startAutoEndTimer() {
         autoEndTimer?.invalidate()
-        lastSpeechActivityAt = Date()
+        lastDhikrActivityAt = Date()
         autoEndTimer = Timer.scheduledTimer(withTimeInterval: 15, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.checkAutoEnd() }
         }
@@ -373,14 +373,10 @@ final class SessionController: ObservableObject {
         guard freeformEngine != nil, listening else { return }
         let minutes = UserDefaults.standard.integer(forKey: "autoEndMinutes")
         guard minutes > 0 else { return }
-        if Date().timeIntervalSince(lastSpeechActivityAt) >= TimeInterval(minutes * 60) {
-            (recognizer as? NawahRecognizer)?.logEvent("auto-end", "silence>\(minutes)m")
+        if Date().timeIntervalSince(lastDhikrActivityAt) >= TimeInterval(minutes * 60) {
+            (recognizer as? NawahRecognizer)?.logEvent("auto-end", "no-dhikr>\(minutes)m")
             endSession()
         }
-    }
-
-    private func noteSpeechActivity() {
-        lastSpeechActivityAt = Date()
     }
 
     // MARK: - free-form detection pipeline
@@ -397,6 +393,7 @@ final class SessionController: ObservableObject {
         if path.isEmpty, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             (recognizer as? NawahRecognizer)?.logEvent("nomatch", String(text.prefix(80)))
         }
+        if !path.isEmpty { lastDhikrActivityAt = Date() }
         ff.ingestFinal(intervals: path, at: Date().timeIntervalSince1970)
         freeformVolatileReps = 0  // committed — volatile evidence for this audio retires
         publishFreeform()

@@ -8,7 +8,7 @@ import UserNotifications
 ///
 /// Design rule: every entry ships with the right answer for most people.
 struct SettingsView: View {
-    /// minutes of silence before a free-form session ends itself; 0 = never
+    /// minutes without detected dhikr before a free-form session ends itself; 0 = never
     @AppStorage("autoEndMinutes") private var autoEndMinutes = 0
     @AppStorage("remindersEnabled") private var remindersEnabled = true
     @AppStorage("reminderHour") private var reminderHour = 21
@@ -19,12 +19,12 @@ struct SettingsView: View {
             Section {
                 Picker("End free-form sessions after", selection: $autoEndMinutes) {
                     Text("Never — I end them myself").tag(0)
-                    Text("2 minutes of silence").tag(2)
-                    Text("5 minutes of silence").tag(5)
-                    Text("10 minutes of silence").tag(10)
+                    Text("2 minutes without dhikr").tag(2)
+                    Text("5 minutes without dhikr").tag(5)
+                    Text("10 minutes without dhikr").tag(10)
                 }
                 .pickerStyle(.menu)
-                Text("Speech resumes counting automatically; this only decides when silence means the session is over.")
+                Text("Ambient sound and conversation do not count — the clock only resets when a dhikr is actually detected.")
                     .font(.system(size: 10))
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
