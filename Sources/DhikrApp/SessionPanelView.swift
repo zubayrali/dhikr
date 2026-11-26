@@ -94,92 +94,144 @@ struct SessionPanelView: View {
     // MARK: - picker
 
     private var pickerView: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text("Dhikr")
-                    .font(.system(size: 15, weight: .semibold))
-                Spacer()
-                if controller.streak > 0 {
-                    Label("\(controller.streak)", systemImage: "flame.fill")
-                        .foregroundStyle(.orange)
-                        .font(.system(size: 12, weight: .medium))
+        ScrollView {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Text("Dhikr")
+                        .font(.system(size: 15, weight: .semibold))
+                    Spacer()
+                    if controller.streak > 0 {
+                        Label("\(controller.streak)", systemImage: "flame.fill")
+                            .foregroundStyle(.orange)
+                            .font(.system(size: 12, weight: .medium))
+                    }
+                    if controller.todayTotal > 0 {
+                        Text("\(controller.todayTotal) today")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                    }
                 }
-                if controller.todayTotal > 0 {
-                    Text("\(controller.todayTotal) today")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
-                }
-            }
 
-            if let u = controller.unfinished {
-                Button(action: { controller.resumeUnfinished() }) {
+                if let u = controller.unfinished {
+                    Button(action: { controller.resumeUnfinished() }) {
+                        HStack(spacing: 10) {
+                            Image(systemName: "arrow.uturn.forward.circle.fill")
+                                .font(.system(size: 20))
+                                .foregroundStyle(.tint)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text("Continue where you stopped")
+                                    .font(.system(size: 12, weight: .semibold))
+                                Text(u.mode == "freeform"
+                                     ? "Free listening — \((u.freeformBlocks ?? []).map(\.count).reduce(0, +)) counted"
+                                     : "\(u.setName) — \(u.counts.reduce(0, +))/\(u.targets.reduce(0, +))")
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                        }
+                        .padding(9)
+                        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 9))
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                Button(action: { controller.startFreeform() }) {
                     HStack(spacing: 10) {
-                        Image(systemName: "arrow.uturn.forward.circle.fill")
-                            .font(.system(size: 20))
-                            .foregroundStyle(.tint)
+                        Image(systemName: "waveform.and.mic")
+                            .font(.system(size: 18))
+                            .foregroundStyle(.green)
                         VStack(alignment: .leading, spacing: 1) {
-                            Text("Continue where you stopped")
-                                .font(.system(size: 12, weight: .semibold))
-                            Text(u.mode == "freeform"
-                                 ? "Free listening — \((u.freeformBlocks ?? []).map(\.count).reduce(0, +)) counted"
-                                 : "\(u.setName) — \(u.counts.reduce(0, +))/\(u.targets.reduce(0, +))")
-                                .font(.system(size: 11))
+                            Text("Start listening")
+                                .font(.system(size: 13, weight: .semibold))
+                            Text("Recite freely — your adhkar are detected and counted")
+                                .font(.system(size: 10))
                                 .foregroundStyle(.secondary)
                         }
                         Spacer()
                     }
                     .padding(9)
-                    .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 9))
-                }
-                .buttonStyle(.plain)
-            }
-
-            Button(action: { controller.startFreeform() }) {
-                HStack(spacing: 10) {
-                    Image(systemName: "waveform.and.mic")
-                        .font(.system(size: 18))
-                        .foregroundStyle(.green)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text("Start listening")
-                            .font(.system(size: 13, weight: .semibold))
-                        Text("Recite freely — your adhkar are detected and counted")
-                            .font(.system(size: 10))
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                }
-                .padding(9)
-                .background(.green.opacity(0.09), in: RoundedRectangle(cornerRadius: 9))
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .padding(.bottom, 2)
-
-            ForEach(DhikrLibrary.sets) { set in
-                Button(action: { controller.startSession(set: set) }) {
-                    HStack(spacing: 10) {
-                        Text(set.steps.count > 1 ? "٣٣" : "١٠٠")
-                            .font(.system(size: 13))
-                            .foregroundStyle(.secondary)
-                            .frame(width: 26)
-                        Text(set.name)
-                            .font(.system(size: 13, weight: .medium))
-                        Spacer()
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: 10, weight: .semibold))
-                            .foregroundStyle(.tertiary)
-                    }
-                    .padding(.vertical, 6)
-                    .padding(.horizontal, 8)
+                    .background(.green.opacity(0.09), in: RoundedRectangle(cornerRadius: 9))
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .background(.quaternary.opacity(0.001))
-                .overlay(alignment: .bottom) {
-                    Divider().padding(.leading, 44)
+                .padding(.bottom, 2)
+
+                // MARK: sets — curated wird presets
+                Text("SETS")
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(.tertiary)
+                    .padding(.top, 4)
+
+                ForEach(DhikrLibrary.sets) { set in
+                    Button(action: { controller.startSession(set: set) }) {
+                        HStack(spacing: 10) {
+                            Text(set.steps.count > 1 ? "٣٣" : "١٠٠")
+                                .font(.system(size: 13))
+                                .foregroundStyle(.secondary)
+                                .frame(width: 26)
+                            Text(set.name)
+                                .font(.system(size: 12, weight: .medium))
+                                .lineLimit(1)
+                            Spacer()
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 9, weight: .semibold))
+                                .foregroundStyle(.quaternary)
+                        }
+                        .padding(.vertical, 5)
+                        .padding(.horizontal, 8)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .overlay(alignment: .bottom) {
+                        Divider().padding(.leading, 44)
+                    }
+                }
+
+                // MARK: adhkar — the full library. This list IS the detection
+                // documentation: everything free listening understands.
+                HStack {
+                    Text("ADHKAR")
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(.tertiary)
+                    Spacer()
+                    Text("free listening understands all of these")
+                        .font(.system(size: 8))
+                        .foregroundStyle(.quaternary)
+                }
+                .padding(.top, 6)
+
+                ForEach(DhikrLibrary.adhkar) { dhikr in
+                    Button(action: { controller.startSingle(dhikr, target: dhikr.defaultTarget) }) {
+                        HStack(spacing: 8) {
+                            Text(dhikr.arabic)
+                                .font(.custom("GeezaPro", size: 13))
+                                .lineLimit(1)
+                                .truncationMode(.tail)
+                                .frame(maxWidth: 150, alignment: .leading)
+                                .environment(\.layoutDirection, .rightToLeft)
+                            Text(dhikr.transliteration)
+                                .font(.system(size: 10))
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                                .truncationMode(.tail)
+                            Spacer(minLength: 2)
+                            Text("×\(dhikr.defaultTarget)")
+                                .font(.system(size: 9, weight: .medium))
+                                .foregroundStyle(.tertiary)
+                        }
+                        .padding(.vertical, 4)
+                        .padding(.horizontal, 8)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .overlay(alignment: .bottom) {
+                        Divider().padding(.leading, 8)
+                    }
                 }
             }
+            .padding(.trailing, 4)
         }
+        .frame(maxHeight: 460)
     }
 
     // MARK: - free-form session (spec §7)

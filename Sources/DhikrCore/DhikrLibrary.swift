@@ -175,6 +175,21 @@ public enum DhikrLibrary {
         DhikrSet(id: "subhanallah-wabihamdih-100", name: "SubhanAllahi wa bihamdih ×100", steps: [
             SetStep(dhikrId: "subhanallah-wabihamdih", target: 100),
         ]),
+        DhikrSet(id: "hawqala-100", name: "Hawqala ×100", steps: [
+            SetStep(dhikrId: "hawqala", target: 100),
+        ]),
+        DhikrSet(id: "tahlil-100", name: "Tahlil ×100", steps: [
+            SetStep(dhikrId: "tahlil", target: 100),
+        ]),
+        DhikrSet(id: "baqiyat-100", name: "Al-baqiyat al-salihat ×100", steps: [
+            SetStep(dhikrId: "baqiyat", target: 100),
+        ]),
+        DhikrSet(id: "bukhari-compound-100", name: "SubhanAllahi wa bihamdih, al-Azim ×100", steps: [
+            SetStep(dhikrId: "bukhari-compound", target: 100),
+        ]),
+        DhikrSet(id: "hasbunallah-100", name: "Hasbunallah ×100", steps: [
+            SetStep(dhikrId: "hasbunallah", target: 100),
+        ]),
     ]
 
     public static func dhikr(_ id: String) -> Dhikr? {
