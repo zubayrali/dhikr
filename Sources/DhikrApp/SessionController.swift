@@ -33,6 +33,7 @@ final class SessionController: ObservableObject {
         var activeBlockId: Int?
         var totalsByDhikr: [String: Int]
         var activeDisplayCount: Int
+        var activeEpisodeCount: Int  // current run only — displayed as secondary "+N this run"
         var activeLabel: String  // transliteration of the active block's dhikr
     }
 
@@ -474,12 +475,20 @@ final class SessionController: ObservableObject {
         guard let ff = freeformEngine else { freeform = nil; displayedCount = 0; return }
         let active = ff.activeBlock
         let label = active.flatMap { DhikrLibrary.dhikr($0.dhikrId)?.transliteration } ?? ""
-        let display = (active?.count ?? 0) + freeformVolatileReps
+        // The big number is the SESSION-CUMULATIVE count for the active dhikr,
+        // not the episode count — milestone haptics already fire on cumulative
+        // totals, and per-episode display read as data loss every time the user
+        // returned to a dhikr (user evidence 2026-11-26). totalsByDhikr is
+        // derived live and already includes the active block's committed count.
+        let episode = (active?.count ?? 0) + freeformVolatileReps
+        let cumulative = active.flatMap { ff.totalsByDhikr[$0.dhikrId] } ?? 0
+        let display = cumulative + freeformVolatileReps
         freeform = FreeformSessionState(
             blocks: ff.blocks,
             activeBlockId: ff.activeBlockId,
             totalsByDhikr: ff.totalsByDhikr,
             activeDisplayCount: display,
+            activeEpisodeCount: episode,
             activeLabel: label
         )
         displayedCount = display

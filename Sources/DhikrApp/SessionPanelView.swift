@@ -349,9 +349,18 @@ struct SessionPanelView: View {
                                 .font(.system(size: 36, weight: .bold, design: .rounded))
                                 .monospacedDigit()
                                 .contentTransition(.numericText())
-                            Text("open-ended")
-                                .font(.system(size: 9))
-                                .foregroundStyle(.secondary)
+                            // episode context only when it differs from the
+                            // cumulative big number — i.e. when this dhikr has
+                            // counted earlier in the session
+                            if ff.activeEpisodeCount != ff.activeDisplayCount {
+                                Text("open-ended · +\(ff.activeEpisodeCount) this run")
+                                    .font(.system(size: 8))
+                                    .foregroundStyle(.secondary)
+                            } else {
+                                Text("open-ended")
+                                    .font(.system(size: 9))
+                                    .foregroundStyle(.secondary)
+                            }
                         }
                     }
                     .frame(width: 108, height: 108)
