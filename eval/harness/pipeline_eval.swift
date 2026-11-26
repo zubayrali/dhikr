@@ -86,7 +86,8 @@ func loadRepetitionEndTimes(_ path: String) throws -> [Double] {
         let expected = args.count > 3 ? Int(args[3]) : nil
         let repetitionTimesPath = args.count > 4 ? args[4] : nil
 
-        guard let dhikr = DhikrLibrary.dhikr(dhikrId) else {
+        let dhikr = DhikrLibrary.dhikr(dhikrId) ?? DhikrLibrary.adhkar[0]
+        if dhikrId != "freeform", DhikrLibrary.dhikr(dhikrId) == nil {
             print("unknown dhikr \(dhikrId)"); return
         }
 
@@ -198,6 +199,10 @@ func loadRepetitionEndTimes(_ path: String) throws -> [Double] {
         }
 
         var engine = SessionEngine(single: dhikr, target: 999)
+        let freeformMode = dhikrId == "freeform"
+        let ffEngine = FreeformSessionEngine(adhkar: DhikrLibrary.adhkar)
+        let ffExtractor = CandidateExtractor(adhkar: DhikrLibrary.adhkar)
+        let ffRelations = SuffixVerifier.relations(adhkar: DhikrLibrary.adhkar)
         var overlay = LiveCountOverlay()
         var countUpdates: [(time: Double, count: Int, source: String)] = []
         var lastPublished = 0
@@ -230,6 +235,16 @@ func loadRepetitionEndTimes(_ path: String) throws -> [Double] {
                 }
             case .finalTranscript:
                 let priorEstimated = overlay.estimatedCount
+                if freeformMode {
+                    let scalars = Array(ArabicNormalize.compact(event.text).utf16)
+                    var cands = ffExtractor.extract(compactTranscript: scalars)
+                    cands = SuffixVerifier.filter(candidates: cands, transcript: scalars, relations: ffRelations)
+                    let path = FreeformDecoder.decode(candidates: cands)
+                    ffEngine.ingestFinal(intervals: path, at: event.time)
+                    if !path.isEmpty {
+                        print("  → decode at \(String(format: "%.2f", event.time))s: \(path.map { "\($0.dhikrId)[\($0.start)-\($0.end)]" }.joined(separator: " "))")
+                    }
+                }
                 _ = engine.ingestTranscript(event.text + " ")
                 overlay.commitTranscript(segmentID: event.segmentID, committedCount: engine.currentCount)
                 if overlay.estimatedCount < priorEstimated {
@@ -240,6 +255,14 @@ func loadRepetitionEndTimes(_ path: String) throws -> [Double] {
         }
 
         let count = engine.counts[0]
+        if freeformMode {
+            for block in ffEngine.blocks {
+                print("BLOCK: \(block.dhikrId) count=\(block.count)")
+            }
+            print("BLOCKS_TOTAL: \(ffEngine.blocks.count)")
+            let totals = ffEngine.totalsByDhikr.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: " ")
+            print("TOTALS: \(totals)")
+        }
         print("COUNT: \(count)\(expected.map { " vs expected \($0) — \($0 == count ? "PASS" : "FAIL")" } ?? "")")
 
         if let repetitionTimesPath {
