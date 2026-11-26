@@ -74,6 +74,15 @@ if echo "$wtotals" | grep -q "subhanallah-wabihamdih=10" && ! echo "$wtotals" | 
 else
   echo "wabihamdih-x10: FAIL ($wtotals)"; fail=$((fail+1))
 fi
+# family-variant collision: plain al-azim reps must attribute entirely to
+# istighfar-alazim, zero leakage into the perfect-prefix istighfar
+out=$($BIN "$DET/alazim-x5.wav" freeform 2>/dev/null)
+atotals=$(echo "$out" | grep '^TOTALS:')
+if echo "$atotals" | grep -q "istighfar-alazim=5" && ! echo "$atotals" | grep -qE "istighfar=[1-9]"; then
+  echo "alazim-x5: PASS"; pass=$((pass+1))
+else
+  echo "alazim-x5: FAIL ($atotals)"; fail=$((fail+1))
+fi
 # compounds: count as units, never per atomic piece — bukhari within ±1 of 10,
 # baqiyat exact, and crucially no atomic subhanallah counts anywhere
 for compound in "bukhari-x10 bukhari-compound" "baqiyat-x10 baqiyat"; do

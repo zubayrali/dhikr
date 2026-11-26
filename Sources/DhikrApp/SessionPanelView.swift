@@ -244,12 +244,22 @@ struct SessionPanelView: View {
                 ForEach(DhikrLibrary.adhkar) { dhikr in
                     Button(action: { controller.startSingle(dhikr, target: dhikr.defaultTarget) }) {
                         HStack(spacing: 8) {
-                            Text(dhikr.arabic)
-                                .font(.custom("GeezaPro", size: 13))
-                                .lineLimit(1)
-                                .truncationMode(.tail)
-                                .frame(maxWidth: 150, alignment: .leading)
-                                .environment(\.layoutDirection, .rightToLeft)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(dhikr.arabic)
+                                    .font(.custom("GeezaPro", size: 13))
+                                    .lineLimit(1)
+                                    .truncationMode(.tail)
+                                    .environment(\.layoutDirection, .rightToLeft)
+                                if !dhikr.variants.isEmpty {
+                                    Text("also: " + dhikr.variants.joined(separator: " · "))
+                                        .font(.custom("GeezaPro", size: 9))
+                                        .foregroundStyle(.quaternary)
+                                        .lineLimit(1)
+                                        .truncationMode(.tail)
+                                        .environment(\.layoutDirection, .rightToLeft)
+                                }
+                            }
+                            .frame(maxWidth: 150, alignment: .leading)
                             Text(dhikr.transliteration)
                                 .font(.system(size: 10))
                                 .foregroundStyle(.secondary)

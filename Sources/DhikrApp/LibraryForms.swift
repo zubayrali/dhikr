@@ -30,8 +30,23 @@ struct CustomDhikrForm: View {
         ArabicNormalize.compact(arabic).count
     }
 
+    /// the library entry this phrase collides with, if any — matching is blind
+    /// to entry boundaries, so a duplicate means the same audio counts under two
+    /// ids unpredictably. Editing excludes self.
+    private var collision: Dhikr? {
+        let form = ArabicNormalize.compact(arabic)
+        guard form.count >= 4 else { return nil }
+        for entry in DhikrLibrary.adhkar where entry.id != editing?.id {
+            let forms = [entry.arabic] + entry.variants
+            if forms.contains(where: { ArabicNormalize.compact($0) == form }) {
+                return entry
+            }
+        }
+        return nil
+    }
+
     private var valid: Bool {
-        !arabic.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && target > 0
+        !arabic.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && target > 0 && collision == nil
     }
 
     var body: some View {
@@ -53,7 +68,12 @@ struct CustomDhikrForm: View {
             Stepper("Target: \(target)", value: $target, in: 1...1000)
                 .font(.system(size: 11))
 
-            if valid && compactLen < 7 {
+            if let clash = collision {
+                Text("Already understood — this is a form of \"\(clash.transliteration.isEmpty ? clash.id : clash.transliteration)\". Free listening counts it there.")
+                    .font(.system(size: 9))
+                    .foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else if valid && compactLen < 7 {
                 Text("Very short phrases can't be detected in free listening — guided counting still works.")
                     .font(.system(size: 9))
                     .foregroundStyle(.orange)
