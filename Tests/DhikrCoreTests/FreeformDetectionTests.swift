@@ -282,6 +282,26 @@ final class FreeformDetectionTests: XCTestCase {
         }
     }
 
+
+    func testExtractionPerformanceBenchmark() {
+        let adhkar = DhikrLibrary.adhkar
+        let extractor = CandidateExtractor(adhkar: adhkar)
+        // worst realistic case: a 14s capped segment of continuous fast recitation,
+        // roughly 400 compact chars, against the full 32-dhikr library
+        let rep = ArabicNormalize.compact("سبحان الله وبحمده ")
+        var text = ""
+        while text.count < 400 { text += rep }
+        let scalars = Array(text.utf16)
+        let start = Date()
+        var total = 0
+        for _ in 0..<20 {
+            total += extractor.extract(compactTranscript: scalars).count
+        }
+        let elapsed = Date().timeIntervalSince(start) / 20
+        print("EXTRACTION_BENCH: \(elapsed * 1000)ms per 400-char segment, \(total) candidates")
+        XCTAssertLessThan(elapsed, 0.050, "extraction must stay far below segment cadence")
+    }
+
     // MARK: - normalization
 
     func testHamzaStripped() {

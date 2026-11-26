@@ -72,24 +72,19 @@ public final class CandidateExtractor: Sendable {
         self.bigramIndex = index
     }
 
-    /// All needles whose first two chars are within one substitution of the
-    /// text bigram at position p. Tolerating one mismatch keeps the filter
-    /// correct under the common single-blur case; two independent blur events
-    /// at exactly the same position are rare (transcription blur is tail-heavy)
-    /// and deletion of the first char is recovered by the scan at p+1.
-    private func needleIndices(at p: Int, text: [UInt16]) -> [Int] {
-        guard p + 1 < text.count else { return [] }
-        let c0 = text[p], c1 = text[p + 1]
+    /// Resolve the needles whose first two chars are within one substitution
+    /// of a text bigram. The scan over the library bigram index happens ONCE
+    /// per distinct bigram per extract() call — repetitive recitation text has
+    /// few distinct bigrams, so resolution amortizes to a dictionary lookup per
+    /// position. Tolerating one mismatch keeps the filter correct under the
+    /// common single-blur case; deletion of the first char is recovered by the
+    /// scan at p+1.
+    private func resolveNeedles(c0: UInt16, c1: UInt16) -> [Int] {
         var result: [Int] = []
         var seen = Set<Int>()
-        // exact bigram
         if let exact = bigramIndex[UInt32(c0) << 16 | UInt32(c1)] {
             for i in exact where seen.insert(i).inserted { result.append(i) }
         }
-        // substitution-tolerant: all indexed bigrams within one substitution.
-        // Precomputing the neighborhood per text-bigram would be faster; the
-        // needle count (~100) is small enough that direct comparison is cheap
-        // compared to the DP it gates.
         for (key, indices) in bigramIndex {
             let k0 = UInt16(truncatingIfNeeded: key >> 16)
             let k1 = UInt16(truncatingIfNeeded: key & 0xFFFF)
@@ -114,8 +109,19 @@ public final class CandidateExtractor: Sendable {
         var scratch = [Int](repeating: 0, count: rows * cols)
 
         var candidates: [MatchCandidate] = []
+        var bigramMemo: [UInt32: [Int]] = [:]
         for p in 0..<n {
-            for ni in needleIndices(at: p, text: text) {
+            guard p + 1 < text.count else { break }
+            let key = UInt32(text[p]) << 16 | UInt32(text[p + 1])
+            let indices: [Int]
+            if let memo = bigramMemo[key] {
+                indices = memo
+            } else {
+                let resolved = resolveNeedles(c0: text[p], c1: text[p + 1])
+                bigramMemo[key] = resolved
+                indices = resolved
+            }
+            for ni in indices {
                 let needle = needles[ni]
                 let m = needle.scalars.count
                 let budget = needle.budget
@@ -158,25 +164,26 @@ public final class CandidateExtractor: Sendable {
         // row 0: aligning needle prefix to empty text = j deletions
         for j in 0...m { scratch[j] = j }
         var best = (dist: m, end: 0)
+        var prevOff = 0
+        var curOff = cols
 
         for i in 1...windowLen {
-            let cur = cols  // second scratch row offset
-            scratch[cur] = i  // empty needle to text prefix = i insertions
+            scratch[curOff] = i  // empty needle to text prefix = i insertions
             var rowMin = Int.max
             for j in 1...m {
                 let cost = text[textStart + i - 1] == needle[j - 1] ? 0 : 1
-                let deletion = scratch[j] + 1            // prev row: skip text char
-                let insertion = scratch[cur + j - 1] + 1 // cur row: skip needle char
-                let subst = scratch[j - 1] + cost
-                let v = min(deletion, min(insertion, subst))
-                scratch[cur + j] = v
+                let deletion = scratch[prevOff + j] + 1     // prev row: skip text char
+                let insertion = scratch[curOff + j - 1] + 1 // cur row: skip needle char
+                let subst = scratch[prevOff + j - 1] + cost
+                let v = deletion < insertion ? (deletion < subst ? deletion : subst)
+                                             : (insertion < subst ? insertion : subst)
+                scratch[curOff + j] = v
                 if v < rowMin { rowMin = v }
             }
-            if scratch[cur + m] < best.dist {
-                best = (scratch[cur + m], i)
+            if scratch[curOff + m] < best.dist {
+                best = (scratch[curOff + m], i)
             }
-            // copy current row into row 0 for the next iteration
-            for j in 0...m { scratch[j] = scratch[cur + j] }
+            swap(&prevOff, &curOff)
             if rowMin > budget { return best.dist <= budget ? (best.dist, best.end) : nil }
         }
         return (best.dist, best.end)
