@@ -20,6 +20,22 @@ final class SessionController: ObservableObject {
     /// committed count + volatile partial-count overlay; what the user sees
     @Published var displayedCount = 0
 
+    // MARK: free-form state
+    /// non-nil while a free-form (auto-detection) session is active — the
+    /// guided `engine` is nil then; the two modes are mutually exclusive
+    @Published var freeform: FreeformSessionState?
+
+    /// View-facing snapshot of the free-form session — the engine itself is a
+    /// reference type; this struct is republished on every committed change so
+    /// SwiftUI observes it.
+    struct FreeformSessionState: Equatable {
+        var blocks: [FreeformSessionEngine.Block]
+        var activeBlockId: Int?
+        var totalsByDhikr: [String: Int]
+        var activeDisplayCount: Int
+        var activeLabel: String  // transliteration of the active block's dhikr
+    }
+
     var onCountChange: ((Int) -> Void)?
     var onMilestone: (() -> Void)?
     var onTargetReached: (() -> Void)?
@@ -42,6 +58,14 @@ final class SessionController: ObservableObject {
     private var loggedCountsWatermark: [Int] = []
     /// re-entrancy guard: the first finalize wins, later ones are dropped
     private var finalizeInFlight = false
+    /// free-form detection state — all pure DhikrCore, matching runs off-main
+    /// in the recognizer; decode+engine ingest is cheap enough for MainActor
+    private var freeformEngine: FreeformSessionEngine?
+    private var extractor: CandidateExtractor?
+    private var prefixRelations: [SuffixVerifier.PrefixRelation] = []
+    /// volatile rep count of the active dhikr in the current open segment —
+    /// display-only, never opens or switches blocks
+    private var freeformVolatileReps = 0
 
     init() {
         refreshMeta()
@@ -118,6 +142,29 @@ final class SessionController: ObservableObject {
         startListening()
     }
 
+    /// Free-form session: no dhikr chosen, detection follows the recitation.
+    /// Sentinel-only pause — the mic never closes mid-session; manual End only.
+    func startFreeform() {
+        engine = nil
+        let ff = FreeformSessionEngine(adhkar: DhikrLibrary.adhkar)
+        ff.onMilestone = { [weak self] _, _ in
+            Task { @MainActor in self?.onMilestone?() }
+        }
+        freeformEngine = ff
+        extractor = CandidateExtractor(adhkar: DhikrLibrary.adhkar)
+        prefixRelations = SuffixVerifier.relations(adhkar: DhikrLibrary.adhkar)
+        sessionStartedAt = Date()
+        currentSetName = "Free listening"
+        currentSetIdValue = "freeform"
+        loggedCountsWatermark = []
+        finalizeInFlight = false
+        store.clearUnfinished()
+        unfinished = nil
+        resetLiveCount()
+        publishFreeform()
+        startListening()
+    }
+
     func resumeUnfinished() {
         guard let u = unfinished, let set = resolveSet(for: u) else { return }
         engine = SessionEngine(resuming: set, counts: u.counts, currentStep: u.currentStep)
@@ -138,6 +185,10 @@ final class SessionController: ObservableObject {
     }
 
     func tap() {
+        if let ff = freeformEngine {
+            if ff.tap() { publishFreeform() }
+            return
+        }
         guard let events = engine?.tap() else { return }
         let committed = countValue(in: events) ?? engine?.currentCount ?? 0
         countOverlay.tap(committedCount: committed)
@@ -218,6 +269,10 @@ final class SessionController: ObservableObject {
         switch event {
         case .transcript(let text, segmentID: let segmentID):
             lastTranscript = text
+            if freeformEngine != nil {
+                handleFreeformTranscript(text)
+                return
+            }
             guard let events = engine?.ingestTranscript(text + " ") else { return }
             if events.isEmpty, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 (recognizer as? NawahRecognizer)?.logEvent("nomatch", String(text.prefix(80)))
@@ -240,6 +295,10 @@ final class SessionController: ObservableObject {
 
         case .partialTranscript(let text, segmentID: let segmentID):
             lastTranscript = text
+            if freeformEngine != nil {
+                handleFreeformPartial(text)
+                return
+            }
             guard let engine else { return }
             let before = countOverlay.publishedCount
             countOverlay.updatePartial(
@@ -261,6 +320,59 @@ final class SessionController: ObservableObject {
         case .deviceChanged(let name):
             inputDeviceName = name
         }
+    }
+
+    // MARK: - free-form detection pipeline
+
+    /// Final transcript → compact → extract candidates → suffix-verify → global
+    /// decode → engine ingest. All deterministic; the engine is the only
+    /// committed-count authority.
+    private func handleFreeformTranscript(_ text: String) {
+        guard let ff = freeformEngine, let extractor else { return }
+        let scalars = Array(ArabicNormalize.compact(text).utf16)
+        var candidates = extractor.extract(compactTranscript: scalars)
+        candidates = SuffixVerifier.filter(candidates: candidates, transcript: scalars, relations: prefixRelations)
+        let path = FreeformDecoder.decode(candidates: candidates)
+        if path.isEmpty, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            (recognizer as? NawahRecognizer)?.logEvent("nomatch", String(text.prefix(80)))
+        }
+        ff.ingestFinal(intervals: path, at: Date().timeIntervalSince1970)
+        freeformVolatileReps = 0  // committed — volatile evidence for this audio retires
+        publishFreeform()
+    }
+
+    /// Volatile partials may only advance the active block's displayed count —
+    /// never open or switch blocks (spec §5). Count consecutive reps of the
+    /// active dhikr in the partial's decode.
+    private func handleFreeformPartial(_ text: String) {
+        guard let ff = freeformEngine, let extractor, ff.activeBlockId != nil else { return }
+        let scalars = Array(ArabicNormalize.compact(text).utf16)
+        var candidates = extractor.extract(compactTranscript: scalars)
+        candidates = SuffixVerifier.filter(candidates: candidates, transcript: scalars, relations: prefixRelations)
+        let path = FreeformDecoder.decode(candidates: candidates)
+        guard let activeId = ff.activeBlockId,
+              let active = ff.blocks.first(where: { $0.id == activeId }) else { return }
+        let reps = path.filter { $0.dhikrId == active.dhikrId }.count
+        if reps > freeformVolatileReps {
+            freeformVolatileReps = reps
+            publishFreeform()
+        }
+    }
+
+    private func publishFreeform() {
+        guard let ff = freeformEngine else { freeform = nil; displayedCount = 0; return }
+        let active = ff.activeBlock
+        let label = active.flatMap { DhikrLibrary.dhikr($0.dhikrId)?.transliteration } ?? ""
+        let display = (active?.count ?? 0) + freeformVolatileReps
+        freeform = FreeformSessionState(
+            blocks: ff.blocks,
+            activeBlockId: ff.activeBlockId,
+            totalsByDhikr: ff.totalsByDhikr,
+            activeDisplayCount: display,
+            activeLabel: label
+        )
+        displayedCount = display
+        onCountChange?(display)
     }
 
     /// Stop capture fire-and-forget, off the terminate path, so AVFoundation
@@ -409,6 +521,12 @@ final class SessionController: ObservableObject {
                 store.logCounts(byDhikr)
             }
         }
+        // free-form sessions log their per-dhikr totals in one shot — there is
+        // no resume in v1, so there is no watermark to subtract
+        if let ff = freeformEngine {
+            let totals = ff.totalsByDhikr.filter { $0.value > 0 }
+            if !totals.isEmpty { store.logCounts(totals) }
+        }
         // a session the tail pushed to completion is finished, not resumable
         let completed = engine?.completed ?? false
         if persistUnfinished && !completed {
@@ -419,6 +537,10 @@ final class SessionController: ObservableObject {
         eventTask = nil
         listening = false
         engine = nil
+        freeformEngine = nil
+        extractor = nil
+        freeformVolatileReps = 0
+        freeform = nil
         countOverlay.reset(step: 0, committedCount: 0)
         displayedCount = 0
         onCountChange?(0)

@@ -71,6 +71,93 @@ public enum DhikrLibrary {
             "اللهم صل وسلم وبارك على محمد",
             "صلى الله عليه وسلم",
         ]),
+
+        // MARK: free-form library expansion (spec §6)
+        // Sources: hisnul muslim morning/evening adhkar + common wirds.
+        // CRITICAL EXCLUSIONS: Quranic verses are never library forms — Quran
+        // recitation is an explicit negative case (spec §1/§8). Hence no 21:87
+        // (dhun-nun), no Ayat al-Kursi, no الحمد لله رب العالمين (Fatiha).
+        // Ultra-short forms (<7 compact chars) are auto-excluded by the extractor.
+
+        // compounds — the rep unit is the compound, never its atomic pieces
+        Dhikr(id: "bukhari-compound", arabic: "سبحان الله وبحمده سبحان الله العظيم",
+              transliteration: "SubhanAllahi wa bihamdih, SubhanAllahil 'Azim", defaultTarget: 100),
+        Dhikr(id: "baqiyat", arabic: "سبحان الله والحمد لله ولا إله إلا الله والله أكبر",
+              transliteration: "Al-baqiyat al-salihat", defaultTarget: 100, variants: [
+            "سبحان الله والحمد لله ولا إله إلا الله والله اكبر ولا حول ولا قوة إلا بالله",
+        ]),
+        Dhikr(id: "subhanallah-adad", arabic: "سبحان الله وبحمده عدد خلقه ورضا نفسه وزنة عرشه ومداد كلماته",
+              transliteration: "SubhanAllahi wa bihamdih 'adada khalqih...", defaultTarget: 100, variants: [
+            "سبحان الله عدد خلقه ورضا نفسه وزنة عرشه ومداد كلماته",
+            "سبحان الله وبحمده عدد خلقه",
+        ]),
+
+        // istighfar family — variants canonicalize to one id
+        Dhikr(id: "istighfar-alazim", arabic: "أستغفر الله العظيم وأتوب إليه",
+              transliteration: "Astaghfirullahal-'azim wa atubu ilayh", defaultTarget: 100, variants: [
+            "أستغفر الله العظيم",
+            "استغفر الله وأتوب إليه",
+        ]),
+        Dhikr(id: "istighfar-long", arabic: "أستغفر الله الذي لا إله إلا هو الحي القيوم وأتوب إليه",
+              transliteration: "Astaghfirullahalladhi la ilaha illa huwal-hayyul-qayyum", defaultTarget: 100),
+        Dhikr(id: "sayyid-istighfar", arabic: "اللهم أنت ربي لا إله إلا أنت خلقتني وأنا عبدك وأنا على عهدك ووعدك ما استطعت أعوذ بك من شر ما صنعت أبوء لك بنعمتك علي وأبوء بذنبي فاغفر لي فإنه لا يغفر الذنوب إلا أنت",
+              transliteration: "Sayyid al-istighfar", defaultTarget: 1),
+
+        // tahlil family
+        Dhikr(id: "tahlil-wahdahu", arabic: "لا إله إلا الله وحده لا شريك له له الملك وله الحمد وهو على كل شيء قدير",
+              transliteration: "La ilaha illallahu wahdahu la sharika lah...", defaultTarget: 100),
+
+        // hawqala family
+        Dhikr(id: "hawqala-aliy", arabic: "لا حول ولا قوة إلا بالله العلي العظيم",
+              transliteration: "La hawla wa la quwwata illa billahil-'aliyyil-'azim", defaultTarget: 100),
+
+        // salawat ibrahimiya (long forms — k=1 candidates)
+        Dhikr(id: "salawat-ibrahimiya", arabic: "اللهم صل على محمد وعلى آل محمد كما صليت على إبراهيم وعلى آل إبراهيم إنك حميد مجيد",
+              transliteration: "Salawat ibrahimiya", defaultTarget: 100, variants: [
+            "اللهم صل على محمد وعلى آل محمد كما صليت على إبراهيم إنك حميد مجيد",
+            "اللهم صل وسلم وبارك على سيدنا محمد وعلى آله وصحبه أجمعين",
+        ]),
+
+        // morning/evening wirds (hisnul muslim, non-Quranic)
+        Dhikr(id: "hasbunallah", arabic: "حسبنا الله ونعم الوكيل",
+              transliteration: "Hasbunallahu wa ni'mal wakil", defaultTarget: 100, variants: [
+            "حسبي الله لا إله إلا هو عليه توكلت وهو رب العرش العظيم",
+        ]),
+        Dhikr(id: "ya-hayyu", arabic: "يا حي يا قيوم برحمتك أستغيث",
+              transliteration: "Ya hayyu ya qayyum birahmatika astaghith", defaultTarget: 40),
+        Dhikr(id: "bismillah-illadhi", arabic: "بسم الله الذي لا يضر مع اسمه شيء في الأرض ولا في السماء وهو السميع العليم",
+              transliteration: "Bismillahil-ladhi la yadurru...", defaultTarget: 3),
+        Dhikr(id: "raditu", arabic: "رضيت بالله ربا وبالإسلام دينا وبمحمد نبيا",
+              transliteration: "Raditu billahi rabba...", defaultTarget: 3, variants: [
+            "رضيت بالله ربا وبالإسلام دينا وبمحمد صلى الله عليه وسلم نبيا",
+        ]),
+        Dhikr(id: "audu-bikalimatillah", arabic: "أعوذ بكلمات الله التامات من شر ما خلق",
+              transliteration: "A'udhu bikalimatillahit-tammati min sharri ma khalaq", defaultTarget: 3),
+        Dhikr(id: "allahumma-inni-asalukal-afwa", arabic: "اللهم إني أسألك العفو والعافية",
+              transliteration: "Allahumma inni as'alukal-'afwa wal-'afiya", defaultTarget: 100, variants: [
+            "اللهم إني أسألك العفو والعافية في الدنيا والآخرة",
+        ]),
+        Dhikr(id: "allahumma-afuwwun", arabic: "اللهم إنك عفو تحب العفو فاعف عني",
+              transliteration: "Allahumma innaka 'afuwwun tuhibbul-'afwa fa'fu 'anni", defaultTarget: 100, variants: [
+            "اللهم إنك عفو كريم تحب العفو فاعف عني",
+        ]),
+        Dhikr(id: "allahumma-aainni", arabic: "اللهم أعني على ذكرك وشكرك وحسن عبادتك",
+              transliteration: "Allahumma a'inni 'ala dhikrika wa shukrika", defaultTarget: 40),
+        Dhikr(id: "ya-muqallibal-qulub", arabic: "يا مقلب القلوب ثبت قلبي على دينك",
+              transliteration: "Ya muqallibal-qulub thabbit qalbi 'ala dinik", defaultTarget: 40),
+        Dhikr(id: "subhanal-malikil-quddus", arabic: "سبحان الملك القدوس",
+              transliteration: "Subhanal-malikil-quddus", defaultTarget: 100),
+        Dhikr(id: "allahumma-anta-rabbi", arabic: "اللهم أنت ربي لا إله إلا أنت خلقتني وأنا عبدك",
+              transliteration: "Allahumma anta rabbi la ilaha illa ant...", defaultTarget: 3),
+        Dhikr(id: "rabbi-ghfirli", arabic: "رب اغفر لي ولوالدي",
+              transliteration: "Rabbighfir li wa liwalidayy", defaultTarget: 100, variants: [
+            "رب اغفر لي",
+            "اللهم اغفر لي",
+        ]),
+        Dhikr(id: "allahumma-inni-audhu-bika-minal-hamm", arabic: "اللهم إني أعوذ بك من الهم والحزن والعجز والكسل والبخل والجبن وضلع الدين وغلبة الرجال",
+              transliteration: "Allahumma inni a'udhu bika minal-hammi wal-hazan...", defaultTarget: 3),
+        Dhikr(id: "allahumma-salli-wasallim-barik", arabic: "اللهم صل وسلم وبارك على نبينا محمد وعلى آله وصحبه أجمعين",
+              transliteration: "Allahumma salli wa sallim wa barik...", defaultTarget: 100),
     ]
 
     public static let sets: [DhikrSet] = [

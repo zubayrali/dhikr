@@ -10,7 +10,9 @@ struct SessionPanelView: View {
     var body: some View {
         VStack(spacing: 0) {
             Group {
-                if let engine = controller.engine {
+                if controller.freeform != nil {
+                    freeformSession
+                } else if let engine = controller.engine {
                     activeSession(engine)
                 } else {
                     pickerView
@@ -131,6 +133,27 @@ struct SessionPanelView: View {
                 .buttonStyle(.plain)
             }
 
+            Button(action: { controller.startFreeform() }) {
+                HStack(spacing: 10) {
+                    Image(systemName: "waveform.and.mic")
+                        .font(.system(size: 18))
+                        .foregroundStyle(.green)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("Start listening")
+                            .font(.system(size: 13, weight: .semibold))
+                        Text("Recite freely — your adhkar are detected and counted")
+                            .font(.system(size: 10))
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                }
+                .padding(9)
+                .background(.green.opacity(0.09), in: RoundedRectangle(cornerRadius: 9))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .padding(.bottom, 2)
+
             ForEach(DhikrLibrary.sets) { set in
                 Button(action: { controller.startSession(set: set) }) {
                     HStack(spacing: 10) {
@@ -154,6 +177,130 @@ struct SessionPanelView: View {
                 .overlay(alignment: .bottom) {
                     Divider().padding(.leading, 44)
                 }
+            }
+        }
+    }
+
+    // MARK: - free-form session (spec §7)
+
+    /// Big count + label of the active block, per-dhikr totals strip, End control.
+    /// No targets, no ring-fill — open-ended counting with 33/100 nudges.
+    private var freeformSession: some View {
+        VStack(spacing: 10) {
+            HStack(spacing: 5) {
+                if controller.listening {
+                    Image(systemName: "mic.fill")
+                        .foregroundStyle(.green)
+                        .font(.system(size: 10))
+                        .symbolEffect(.pulse)
+                    Text("Listening freely")
+                        .font(.system(size: 10))
+                        .foregroundStyle(.secondary)
+                } else {
+                    Image(systemName: "mic.slash")
+                        .font(.system(size: 10))
+                        .foregroundStyle(.secondary)
+                    Text("Voice inactive")
+                        .font(.system(size: 10))
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+            }
+
+            if controller.listening {
+                GeometryReader { geo in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(.quaternary)
+                        Capsule()
+                            .fill(.green.opacity(0.65))
+                            .frame(width: geo.size.width * CGFloat(controller.audioLevel))
+                    }
+                }
+                .frame(height: 3)
+            }
+
+            if let ff = controller.freeform, let active = ff.blocks.first(where: { $0.id == ff.activeBlockId }) {
+                // active block: arabic + count — the emotional center
+                if let dhikr = DhikrLibrary.dhikr(active.dhikrId) {
+                    Text(dhikr.arabic)
+                        .font(.custom("GeezaPro", size: 26))
+                        .frame(maxWidth: .infinity)
+                        .lineLimit(2)
+                        .minimumScaleFactor(0.6)
+                    Text(ff.activeLabel)
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                }
+                Button(action: { controller.tap() }) {
+                    ZStack {
+                        Circle().stroke(.quaternary, lineWidth: 5)
+                        VStack(spacing: 0) {
+                            Text("\(ff.activeDisplayCount)")
+                                .font(.system(size: 36, weight: .bold, design: .rounded))
+                                .monospacedDigit()
+                                .contentTransition(.numericText())
+                            Text("open-ended")
+                                .font(.system(size: 9))
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .frame(width: 108, height: 108)
+                    .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .padding(.bottom, 4)
+            } else {
+                // awaiting first detection — cold-start gate means the first
+                // rhythmically-confirmed repetition pair opens the first block
+                VStack(spacing: 6) {
+                    Image(systemName: "ear")
+                        .font(.system(size: 26))
+                        .foregroundStyle(.quaternary)
+                        .padding(.top, 6)
+                    Text("Recite a dhikr a few times")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(.secondary)
+                    Text("Counting starts once a rhythm is heard")
+                        .font(.system(size: 10))
+                        .foregroundStyle(.tertiary)
+                }
+                .frame(height: 110)
+            }
+
+            // per-dhikr totals strip — cumulative across blocks (spec §5)
+            if let ff = controller.freeform, !ff.totalsByDhikr.isEmpty {
+                HStack(spacing: 12) {
+                    ForEach(Array(ff.totalsByDhikr.sorted { $0.value > $1.value }.prefix(4)), id: \.key) { id, total in
+                        VStack(spacing: 1) {
+                            Text("\(total)")
+                                .font(.system(size: 13, weight: .semibold, design: .rounded))
+                                .monospacedDigit()
+                            Text(DhikrLibrary.dhikr(id)?.transliteration ?? id)
+                                .font(.system(size: 8))
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                    }
+                }
+                .padding(.vertical, 4)
+            }
+
+            HStack(spacing: 10) {
+                Button(action: { controller.endSession() }) {
+                    Label("End", systemImage: "stop.fill")
+                        .font(.system(size: 11, weight: .medium))
+                }
+                .controlSize(.small)
+            }
+            .buttonStyle(.bordered)
+
+            if !controller.lastTranscript.isEmpty {
+                Text(controller.lastTranscript)
+                    .font(.system(size: 10))
+                    .foregroundStyle(.quaternary)
+                    .lineLimit(2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .environment(\.layoutDirection, .rightToLeft)
             }
         }
     }
