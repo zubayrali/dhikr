@@ -6,6 +6,8 @@ import DhikrCore
 /// density that feels at home living under the menu bar all day.
 struct SessionPanelView: View {
     @ObservedObject var controller: SessionController
+    @State private var dhikrFormEditing: Dhikr??
+    @State private var routineEditing: DhikrSet??
 
     var body: some View {
         VStack(spacing: 0) {
@@ -156,11 +158,28 @@ struct SessionPanelView: View {
                 .buttonStyle(.plain)
                 .padding(.bottom, 2)
 
-                // MARK: sets — curated wird presets
-                Text("SETS")
-                    .font(.system(size: 9, weight: .semibold))
-                    .foregroundStyle(.tertiary)
-                    .padding(.top, 4)
+                // MARK: custom — compositions. tasbih-after-prayer is the one
+                // true builtin composition; everything else here is user-made.
+                HStack {
+                    Text("CUSTOM")
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(.tertiary)
+                    Spacer()
+                    Button(action: { routineEditing = .some(nil) }) {
+                        Image(systemName: "plus")
+                            .font(.system(size: 9, weight: .bold))
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .help("Compose a routine")
+                }
+                .padding(.top, 4)
+
+                if case .some(let editing) = routineEditing {
+                    RoutineComposer(controller: controller, editing: editing) {
+                        routineEditing = nil
+                    }
+                }
 
                 ForEach(DhikrLibrary.sets) { set in
                     Button(action: { controller.startSession(set: set) }) {
@@ -173,9 +192,9 @@ struct SessionPanelView: View {
                                 .font(.system(size: 12, weight: .medium))
                                 .lineLimit(1)
                             Spacer()
-                            Image(systemName: "chevron.right")
-                                .font(.system(size: 9, weight: .semibold))
-                                .foregroundStyle(.quaternary)
+                            Text(set.steps.count > 1 ? "\(set.steps.count) steps" : "×\(set.steps.first?.target ?? 0)")
+                                .font(.system(size: 9))
+                                .foregroundStyle(.tertiary)
                         }
                         .padding(.vertical, 5)
                         .padding(.horizontal, 8)
@@ -184,6 +203,12 @@ struct SessionPanelView: View {
                     .buttonStyle(.plain)
                     .overlay(alignment: .bottom) {
                         Divider().padding(.leading, 44)
+                    }
+                    .contextMenu {
+                        if set.id.hasPrefix("custom-set-") {
+                            Button("Edit") { routineEditing = .some(set) }
+                            Button("Delete", role: .destructive) { controller.deleteCustomSet(id: set.id) }
+                        }
                     }
                 }
 
@@ -197,9 +222,25 @@ struct SessionPanelView: View {
                     Text("free listening understands all of these")
                         .font(.system(size: 8))
                         .foregroundStyle(.quaternary)
+                    Button(action: { dhikrFormEditing = .some(nil) }) {
+                        Image(systemName: "plus")
+                            .font(.system(size: 9, weight: .bold))
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .help("Add your own dhikr")
                 }
                 .padding(.top, 6)
 
+                if case .some(let editing) = dhikrFormEditing {
+                    CustomDhikrForm(controller: controller, editing: editing) {
+                        dhikrFormEditing = nil
+                    }
+                }
+
+                // userLibraryVersion is observed purely so the merged library
+                // re-reads when customs change
+                let _ = controller.userLibraryVersion
                 ForEach(DhikrLibrary.adhkar) { dhikr in
                     Button(action: { controller.startSingle(dhikr, target: dhikr.defaultTarget) }) {
                         HStack(spacing: 8) {
@@ -226,6 +267,12 @@ struct SessionPanelView: View {
                     .buttonStyle(.plain)
                     .overlay(alignment: .bottom) {
                         Divider().padding(.leading, 8)
+                    }
+                    .contextMenu {
+                        if dhikr.id.hasPrefix("custom-") {
+                            Button("Edit") { dhikrFormEditing = .some(dhikr) }
+                            Button("Delete", role: .destructive) { controller.deleteCustomDhikr(id: dhikr.id) }
+                        }
                     }
                 }
             }

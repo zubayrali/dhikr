@@ -331,6 +331,36 @@ final class FreeformDetectionTests: XCTestCase {
         XCTAssertFalse(milestones.contains { $0.1 == 33 }, "33 already fired pre-restore")
     }
 
+
+    func testUserLibraryRoundTrip() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let store = DhikrStore(dir: dir)
+        var library = UserLibrary()
+        library.customAdhkar.append(Dhikr(id: "custom-test", arabic: "سبحان ربي العظيم", transliteration: "test", defaultTarget: 33))
+        library.customSets.append(DhikrSet(id: "custom-set-test", name: "Morning wird", steps: [
+            SetStep(dhikrId: "istighfar", target: 100),
+            SetStep(dhikrId: "custom-test", target: 33),
+        ]))
+        store.saveUserLibrary(library)
+        let loaded = store.loadUserLibrary()
+        XCTAssertEqual(loaded.customAdhkar.count, 1)
+        XCTAssertEqual(loaded.customSets.count, 1)
+        XCTAssertEqual(loaded.customSets[0].steps.count, 2)
+        XCTAssertEqual(loaded.customAdhkar[0].arabic, "سبحان ربي العظيم")
+        try? FileManager.default.removeItem(at: dir)
+    }
+
+    /// a custom dhikr struct must flow through detection exactly like a builtin —
+    /// extraction is struct-blind, but pin the promise anyway
+    func testCustomDhikrDetectedInFreeformPipeline() {
+        let custom = Dhikr(id: "custom-x", arabic: "سبحان ربي العظيم", transliteration: "", defaultTarget: 33)
+        let adhkar = makeLibrary() + [custom]
+        let engine = FreeformSessionEngine(adhkar: adhkar)
+        ingest(engine, text: "سبحان ربي العظيم سبحان ربي العظيم سبحان ربي العظيم", adhkar: adhkar, time: 0)
+        XCTAssertEqual(engine.blocks.first?.dhikrId, "custom-x")
+        XCTAssertEqual(engine.blocks.first?.count, 3)
+    }
+
     // MARK: - normalization
 
     func testHamzaStripped() {

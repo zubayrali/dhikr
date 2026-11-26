@@ -53,6 +53,9 @@ final class SessionController: ObservableObject {
     /// increments per session — events arriving from a previous session's stream
     /// must not ingest into the new session's engine
     private var sessionToken = 0
+    /// bumped whenever the user library changes — the picker reads the merged
+    /// library computed properties, so it needs a published invalidation signal
+    @Published var userLibraryVersion = 0
     /// how much of each step's count has already been logged to DayLog —
     /// the anti-double-count watermark for End→Resume cycles
     private var loggedCountsWatermark: [Int] = []
@@ -83,6 +86,56 @@ final class SessionController: ObservableObject {
         deviceManager.onChange = { [weak self] in
             Task { @MainActor in self?.devicesChanged() }
         }
+    }
+
+    // MARK: - user library (custom adhkar + composed routines)
+
+    /// Custom dhikr ids are uuid-backed so they are stable across resume and
+    /// never collide with builtins. Detection picks them up automatically:
+    /// extractor/engine are built from the merged library at session start.
+    func saveCustomDhikr(id: String?, arabic: String, transliteration: String, target: Int) {
+        var library = store.loadUserLibrary()
+        let dhikr = Dhikr(
+            id: id ?? "custom-\(UUID().uuidString.lowercased())",
+            arabic: arabic.trimmingCharacters(in: .whitespacesAndNewlines),
+            transliteration: transliteration.trimmingCharacters(in: .whitespacesAndNewlines),
+            defaultTarget: target)
+        if let id, let idx = library.customAdhkar.firstIndex(where: { $0.id == id }) {
+            library.customAdhkar[idx] = dhikr
+        } else {
+            library.customAdhkar.append(dhikr)
+        }
+        store.saveUserLibrary(library)
+        userLibraryVersion += 1
+    }
+
+    func deleteCustomDhikr(id: String) {
+        var library = store.loadUserLibrary()
+        library.customAdhkar.removeAll { $0.id == id }
+        store.saveUserLibrary(library)
+        userLibraryVersion += 1
+    }
+
+    func saveCustomSet(id: String?, name: String, steps: [SetStep]) {
+        var library = store.loadUserLibrary()
+        let set = DhikrSet(
+            id: id ?? "custom-set-\(UUID().uuidString.lowercased())",
+            name: name.trimmingCharacters(in: .whitespacesAndNewlines),
+            steps: steps)
+        if let id, let idx = library.customSets.firstIndex(where: { $0.id == id }) {
+            library.customSets[idx] = set
+        } else {
+            library.customSets.append(set)
+        }
+        store.saveUserLibrary(library)
+        userLibraryVersion += 1
+    }
+
+    func deleteCustomSet(id: String) {
+        var library = store.loadUserLibrary()
+        library.customSets.removeAll { $0.id == id }
+        store.saveUserLibrary(library)
+        userLibraryVersion += 1
     }
 
     // MARK: - input device selection

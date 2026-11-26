@@ -42,6 +42,19 @@ public struct PersistedSession: Codable, Sendable, Equatable {
 }
 
 /// Per-day aggregate counts, keyed by yyyy-MM-dd.
+/// User-configured library additions — custom phrases and composed routines.
+/// Builtins are immutable seeds; this layer is purely additive and fully
+/// user-controlled. Detection treats these as pure data: a custom dhikr is
+/// extractable, decodable, and block-counted exactly like a builtin.
+public struct UserLibrary: Codable, Sendable, Equatable {
+    public var customAdhkar: [Dhikr]
+    public var customSets: [DhikrSet]
+    public init(customAdhkar: [Dhikr] = [], customSets: [DhikrSet] = []) {
+        self.customAdhkar = customAdhkar
+        self.customSets = customSets
+    }
+}
+
 public struct FreeformBlock: Codable, Sendable, Equatable {
     public let id: Int
     public let dhikrId: String
@@ -103,6 +116,14 @@ public final class DhikrStore: Sendable {
             log.total += n
         }
         write(log, to: "day-\(key).json")
+    }
+
+    public func loadUserLibrary() -> UserLibrary {
+        read(UserLibrary.self, from: "user-library.json") ?? UserLibrary()
+    }
+
+    public func saveUserLibrary(_ library: UserLibrary) {
+        write(library, to: "user-library.json")
     }
 
     public func dayLog(for date: Date = Date()) -> DayLog {

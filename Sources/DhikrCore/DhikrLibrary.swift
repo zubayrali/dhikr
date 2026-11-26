@@ -50,7 +50,7 @@ public struct DhikrSet: Sendable, Equatable, Identifiable, Codable {
 
 public enum DhikrLibrary {
 
-    public static let adhkar: [Dhikr] = [
+    public static let builtinAdhkar: [Dhikr] = [
         Dhikr(id: "subhanallah", arabic: "سبحان الله", transliteration: "SubhanAllah", defaultTarget: 33),
         Dhikr(id: "alhamdulillah", arabic: "الحمد لله", transliteration: "Alhamdulillah", defaultTarget: 33),
         Dhikr(id: "allahuakbar", arabic: "الله أكبر", transliteration: "Allahu Akbar", defaultTarget: 34),
@@ -160,43 +160,49 @@ public enum DhikrLibrary {
               transliteration: "Allahumma salli wa sallim wa barik...", defaultTarget: 100),
     ]
 
-    public static let sets: [DhikrSet] = [
+    public static let builtinSets: [DhikrSet] = [
         DhikrSet(id: "tasbih-after-prayer", name: "Tasbih after prayer", steps: [
             SetStep(dhikrId: "subhanallah", target: 33),
             SetStep(dhikrId: "alhamdulillah", target: 33),
             SetStep(dhikrId: "allahuakbar", target: 34),
         ]),
-        DhikrSet(id: "istighfar-100", name: "Istighfar ×100", steps: [
-            SetStep(dhikrId: "istighfar", target: 100),
-        ]),
-        DhikrSet(id: "salawat-100", name: "Salawat ×100", steps: [
-            SetStep(dhikrId: "salawat", target: 100),
-        ]),
-        DhikrSet(id: "subhanallah-wabihamdih-100", name: "SubhanAllahi wa bihamdih ×100", steps: [
-            SetStep(dhikrId: "subhanallah-wabihamdih", target: 100),
-        ]),
-        DhikrSet(id: "hawqala-100", name: "Hawqala ×100", steps: [
-            SetStep(dhikrId: "hawqala", target: 100),
-        ]),
-        DhikrSet(id: "tahlil-100", name: "Tahlil ×100", steps: [
-            SetStep(dhikrId: "tahlil", target: 100),
-        ]),
-        DhikrSet(id: "baqiyat-100", name: "Al-baqiyat al-salihat ×100", steps: [
-            SetStep(dhikrId: "baqiyat", target: 100),
-        ]),
-        DhikrSet(id: "bukhari-compound-100", name: "SubhanAllahi wa bihamdih, al-Azim ×100", steps: [
-            SetStep(dhikrId: "bukhari-compound", target: 100),
-        ]),
-        DhikrSet(id: "hasbunallah-100", name: "Hasbunallah ×100", steps: [
-            SetStep(dhikrId: "hasbunallah", target: 100),
-        ]),
     ]
+
+    /// Retired single-dhikr presets — never displayed (they are isomorphic to
+    /// adhkar rows) but still resolvable so existing unfinished sessions resume.
+    public static let legacySets: [DhikrSet] = [
+        DhikrSet(id: "istighfar-100", name: "Istighfar ×100", steps: [SetStep(dhikrId: "istighfar", target: 100)]),
+        DhikrSet(id: "salawat-100", name: "Salawat ×100", steps: [SetStep(dhikrId: "salawat", target: 100)]),
+        DhikrSet(id: "subhanallah-wabihamdih-100", name: "SubhanAllahi wa bihamdih ×100", steps: [SetStep(dhikrId: "subhanallah-wabihamdih", target: 100)]),
+        DhikrSet(id: "hawqala-100", name: "Hawqala ×100", steps: [SetStep(dhikrId: "hawqala", target: 100)]),
+        DhikrSet(id: "tahlil-100", name: "Tahlil ×100", steps: [SetStep(dhikrId: "tahlil", target: 100)]),
+        DhikrSet(id: "baqiyat-100", name: "Al-baqiyat al-salihat ×100", steps: [SetStep(dhikrId: "baqiyat", target: 100)]),
+        DhikrSet(id: "bukhari-compound-100", name: "SubhanAllahi wa bihamdih, al-Azim ×100", steps: [SetStep(dhikrId: "bukhari-compound", target: 100)]),
+        DhikrSet(id: "hasbunallah-100", name: "Hasbunallah ×100", steps: [SetStep(dhikrId: "hasbunallah", target: 100)]),
+    ]
+
+    /// The live library: builtins merged with the user's own additions.
+    /// UserLibrary is re-read per access — cheap (small JSON) and always fresh.
+    public static var userLibrary: UserLibrary {
+        DhikrStore().loadUserLibrary()
+    }
+
+    public static var adhkar: [Dhikr] {
+        builtinAdhkar + userLibrary.customAdhkar
+    }
+
+    /// Displayed compositions: tasbih-after-prayer (the one true builtin
+    /// composition) plus everything the user composed. Single-dhikr builtin
+    /// presets are deliberately absent — adhkar rows cover them.
+    public static var sets: [DhikrSet] {
+        builtinSets + userLibrary.customSets
+    }
 
     public static func dhikr(_ id: String) -> Dhikr? {
         adhkar.first { $0.id == id }
     }
 
     public static func set(_ id: String) -> DhikrSet? {
-        sets.first { $0.id == id }
+        sets.first { $0.id == id } ?? legacySets.first { $0.id == id }
     }
 }
