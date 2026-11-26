@@ -13,11 +13,22 @@ public struct PersistedSession: Codable, Sendable, Equatable {
     /// setId ("single-subhanallah-wabihamdih-100" split on "-" loses everything
     /// after the first hyphen). Optional: absent in saves written before it existed.
     public var dhikrIds: [String]?
+    /// tagged-union discriminator (spec section 5): nil/"guided" = guided session
+    /// (all legacy saves), "freeform" = free-form session — blocks live in
+    /// freeformBlocks and counts/targets/currentStep are unused
+    public var mode: String?
+    public var freeformBlocks: [FreeformBlock]?
+    /// per-dhikr watermark for free-form delta-logging, keyed by dhikrId
+    /// (counts are per-step indexed in guided mode; free-form has no steps)
+    public var freeformLoggedTotals: [String: Int]?
     /// Watermark: how much of each step's count was already logged to DayLog by a
     /// previous finalize. Without it, End→Resume→End logs the resumed counts twice.
     public var loggedCounts: [Int]?
 
-    public init(setId: String, setName: String, counts: [Int], targets: [Int], currentStep: Int, startedAt: Date, lastActiveAt: Date, dhikrIds: [String]? = nil, loggedCounts: [Int]? = nil) {
+    public init(setId: String, setName: String, counts: [Int], targets: [Int], currentStep: Int, startedAt: Date, lastActiveAt: Date, dhikrIds: [String]? = nil, loggedCounts: [Int]? = nil, mode: String? = nil, freeformBlocks: [FreeformBlock]? = nil, freeformLoggedTotals: [String: Int]? = nil) {
+        self.mode = mode
+        self.freeformBlocks = freeformBlocks
+        self.freeformLoggedTotals = freeformLoggedTotals
         self.setId = setId
         self.setName = setName
         self.counts = counts
@@ -31,6 +42,17 @@ public struct PersistedSession: Codable, Sendable, Equatable {
 }
 
 /// Per-day aggregate counts, keyed by yyyy-MM-dd.
+public struct FreeformBlock: Codable, Sendable, Equatable {
+    public let id: Int
+    public let dhikrId: String
+    public var count: Int
+    public init(id: Int, dhikrId: String, count: Int) {
+        self.id = id
+        self.dhikrId = dhikrId
+        self.count = count
+    }
+}
+
 public struct DayLog: Codable, Sendable, Equatable {
     public var totalByDhikr: [String: Int]
     public var total: Int

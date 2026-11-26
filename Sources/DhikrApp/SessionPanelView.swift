@@ -121,7 +121,9 @@ struct SessionPanelView: View {
                         VStack(alignment: .leading, spacing: 1) {
                             Text("Continue where you stopped")
                                 .font(.system(size: 12, weight: .semibold))
-                            Text("\(u.setName) — \(u.counts.reduce(0, +))/\(u.targets.reduce(0, +))")
+                            Text(u.mode == "freeform"
+                                 ? "Free listening — \((u.freeformBlocks ?? []).map(\.count).reduce(0, +)) counted"
+                                 : "\(u.setName) — \(u.counts.reduce(0, +))/\(u.targets.reduce(0, +))")
                                 .font(.system(size: 11))
                                 .foregroundStyle(.secondary)
                         }

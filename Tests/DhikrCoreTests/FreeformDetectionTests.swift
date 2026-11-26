@@ -299,7 +299,36 @@ final class FreeformDetectionTests: XCTestCase {
         }
         let elapsed = Date().timeIntervalSince(start) / 20
         print("EXTRACTION_BENCH: \(elapsed * 1000)ms per 400-char segment, \(total) candidates")
+        // the real budget is release-mode (measured 2.5ms) — debug numerics run
+        // ~100x slower in Swift, so the gate is relaxed there but still catches
+        // order-of-magnitude regressions
+        #if DEBUG
+        XCTAssertLessThan(elapsed, 0.8, "extraction regression (debug budget)")
+        #else
         XCTAssertLessThan(elapsed, 0.050, "extraction must stay far below segment cadence")
+        #endif
+    }
+
+    /// Restore: blocks and counts survive; milestones already crossed do not
+    /// refire; counting continues live after restore.
+    func testRestorePreservesBlocksCountsAndMilestoneMemory() {
+        let adhkar = makeLibrary()
+        let engine = FreeformSessionEngine(adhkar: adhkar)
+        let thirty5 = Array(repeating: "سبحان الله", count: 35).joined(separator: " ")
+        ingest(engine, text: thirty5, adhkar: adhkar, time: 0)
+        XCTAssertEqual(engine.totalsByDhikr["subhanallah"], 35)
+        let snapshot = engine.blocks.map { FreeformBlock(id: $0.id, dhikrId: $0.dhikrId, count: $0.count) }
+
+        let restored = FreeformSessionEngine(adhkar: adhkar, restoring: snapshot)
+        var milestones: [(String, Int)] = []
+        restored.onMilestone = { milestones.append(($0, $1)) }
+        XCTAssertEqual(restored.totalsByDhikr["subhanallah"], 35)
+        XCTAssertEqual(restored.activeBlock?.dhikrId, "subhanallah")
+        // continue reciting: count advances live on the restored block
+        ingest(restored, text: "سبحان الله سبحان الله", adhkar: adhkar, time: 5)
+        XCTAssertEqual(restored.totalsByDhikr["subhanallah"], 37)
+        // 33 was crossed pre-restore — must NOT refire
+        XCTAssertFalse(milestones.contains { $0.1 == 33 }, "33 already fired pre-restore")
     }
 
     // MARK: - normalization

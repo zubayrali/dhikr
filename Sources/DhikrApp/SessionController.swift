@@ -66,6 +66,8 @@ final class SessionController: ObservableObject {
     /// volatile rep count of the active dhikr in the current open segment —
     /// display-only, never opens or switches blocks
     private var freeformVolatileReps = 0
+    /// per-dhikr logging watermark for free-form End/Resume cycles, keyed by id
+    private var freeformLoggedWatermark: [String: Int] = [:]
 
     init() {
         refreshMeta()
@@ -157,6 +159,7 @@ final class SessionController: ObservableObject {
         currentSetName = "Free listening"
         currentSetIdValue = "freeform"
         loggedCountsWatermark = []
+        freeformLoggedWatermark = [:]
         finalizeInFlight = false
         store.clearUnfinished()
         unfinished = nil
@@ -166,6 +169,26 @@ final class SessionController: ObservableObject {
     }
 
     func resumeUnfinished() {
+        if let u = unfinished, u.mode == "freeform" {
+            let ff = FreeformSessionEngine(adhkar: DhikrLibrary.adhkar, restoring: u.freeformBlocks ?? [])
+            ff.onMilestone = { [weak self] _, _ in
+                Task { @MainActor in self?.onMilestone?() }
+            }
+            engine = nil
+            freeformEngine = ff
+            extractor = CandidateExtractor(adhkar: DhikrLibrary.adhkar)
+            prefixRelations = SuffixVerifier.relations(adhkar: DhikrLibrary.adhkar)
+            sessionStartedAt = u.startedAt
+            currentSetName = "Free listening"
+            currentSetIdValue = "freeform"
+            freeformLoggedWatermark = u.freeformLoggedTotals ?? [:]
+            finalizeInFlight = false
+            unfinished = nil
+            resetLiveCount()
+            publishFreeform()
+            startListening()
+            return
+        }
         guard let u = unfinished, let set = resolveSet(for: u) else { return }
         engine = SessionEngine(resuming: set, counts: u.counts, currentStep: u.currentStep)
         sessionStartedAt = u.startedAt
@@ -373,6 +396,7 @@ final class SessionController: ObservableObject {
         )
         displayedCount = display
         onCountChange?(display)
+        persistProgress()
     }
 
     /// Stop capture fire-and-forget, off the terminate path, so AVFoundation
@@ -434,6 +458,22 @@ final class SessionController: ObservableObject {
     }
 
     private func persistProgress() {
+        if let ff = freeformEngine {
+            let u = PersistedSession(
+                setId: "freeform",
+                setName: "Free listening",
+                counts: [],
+                targets: [],
+                currentStep: 0,
+                startedAt: sessionStartedAt,
+                lastActiveAt: Date(),
+                mode: "freeform",
+                freeformBlocks: ff.blocks.map { FreeformBlock(id: $0.id, dhikrId: $0.dhikrId, count: $0.count) },
+                freeformLoggedTotals: freeformLoggedWatermark)
+            store.saveUnfinished(u)
+            unfinished = u
+            return
+        }
         guard let engine, !engine.completed else { return }
         let u = PersistedSession(
             setId: currentSetId,
@@ -521,11 +561,20 @@ final class SessionController: ObservableObject {
                 store.logCounts(byDhikr)
             }
         }
-        // free-form sessions log their per-dhikr totals in one shot — there is
-        // no resume in v1, so there is no watermark to subtract
+        // free-form: delta-log per dhikr against the watermark — End/Resume
+        // cycles must not double-count the restored portion
         if let ff = freeformEngine {
-            let totals = ff.totalsByDhikr.filter { $0.value > 0 }
-            if !totals.isEmpty { store.logCounts(totals) }
+            var deltas: [String: Int] = [:]
+            for (dhikrId, total) in ff.totalsByDhikr {
+                let delta = total - (freeformLoggedWatermark[dhikrId] ?? 0)
+                if delta > 0 { deltas[dhikrId] = delta }
+            }
+            if !deltas.isEmpty { store.logCounts(deltas) }
+            // the watermark must advance to what was just logged BEFORE any
+            // persistProgress — otherwise resume re-logs the same counts
+            for (dhikrId, total) in ff.totalsByDhikr {
+                freeformLoggedWatermark[dhikrId] = total
+            }
         }
         // a session the tail pushed to completion is finished, not resumable
         let completed = engine?.completed ?? false

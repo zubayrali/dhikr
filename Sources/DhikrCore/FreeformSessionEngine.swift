@@ -72,6 +72,28 @@ public final class FreeformSessionEngine {
         self.atomicPrefixes = FreeformSessionEngine.atomicPrefixes(adhkar: adhkar)
     }
 
+    /// Restore a persisted session — blocks, their committed counts, and the
+    /// milestone-crossing memory (a 33 crossed before the crash must not fire
+    /// again). Cold-start evidence does not survive restores: pending rhythm is
+    /// inherently live. The active block is the most recent one — recitation
+    /// continues where the user left off.
+    public convenience init(adhkar: [Dhikr], restoring blocks: [FreeformBlock]) {
+        self.init(adhkar: adhkar)
+        for block in blocks {
+            self.blocks.append(Block(id: block.id, dhikrId: block.dhikrId, count: block.count))
+            nextBlockId = max(nextBlockId, block.id + 1)
+        }
+        activeBlockId = blocks.last?.id
+        // milestones already fired are derived from restored totals: seed the
+        // fired-set for every threshold the totals already cross
+        for (dhikrId, total) in totalsByDhikr {
+            var fired: Set<Int> = []
+            if total >= 33 { fired.insert(33) }
+            if total >= 100 { fired.insert(100) }
+            if !fired.isEmpty { milestonesFired[dhikrId] = fired }
+        }
+    }
+
     /// Prefix relations keyed by dhikr id pair, derived from the library's
     /// compact forms — never hand-authored. extension dhikrId → atomic dhikrIds
     /// whose forms are proper string-prefixes of one of its forms.
