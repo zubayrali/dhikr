@@ -74,6 +74,10 @@ public enum DhikrLibrary {
 
         // MARK: free-form library expansion (spec §6)
         // Sources: hisnul muslim morning/evening adhkar + common wirds.
+        // LENGTH CEILING: one recitation rep must fit the 14s segment cap —
+        // sayyid al-istighfar (~19s/rep, ~110 compact chars) is architecturally
+        // undetectable and deliberately absent; it is a x1 wird anyway, so
+        // repetition counting never mattered for it. Practical ceiling ~70 chars.
         // CRITICAL EXCLUSIONS: Quranic verses are never library forms — Quran
         // recitation is an explicit negative case (spec §1/§8). Hence no 21:87
         // (dhun-nun), no Ayat al-Kursi, no الحمد لله رب العالمين (Fatiha).
@@ -100,8 +104,6 @@ public enum DhikrLibrary {
         ]),
         Dhikr(id: "istighfar-long", arabic: "أستغفر الله الذي لا إله إلا هو الحي القيوم وأتوب إليه",
               transliteration: "Astaghfirullahalladhi la ilaha illa huwal-hayyul-qayyum", defaultTarget: 100),
-        Dhikr(id: "sayyid-istighfar", arabic: "اللهم أنت ربي لا إله إلا أنت خلقتني وأنا عبدك وأنا على عهدك ووعدك ما استطعت أعوذ بك من شر ما صنعت أبوء لك بنعمتك علي وأبوء بذنبي فاغفر لي فإنه لا يغفر الذنوب إلا أنت",
-              transliteration: "Sayyid al-istighfar", defaultTarget: 1),
 
         // tahlil family
         Dhikr(id: "tahlil-wahdahu", arabic: "لا إله إلا الله وحده لا شريك له له الملك وله الحمد وهو على كل شيء قدير",
@@ -147,8 +149,6 @@ public enum DhikrLibrary {
               transliteration: "Ya muqallibal-qulub thabbit qalbi 'ala dinik", defaultTarget: 40),
         Dhikr(id: "subhanal-malikil-quddus", arabic: "سبحان الملك القدوس",
               transliteration: "Subhanal-malikil-quddus", defaultTarget: 100),
-        Dhikr(id: "allahumma-anta-rabbi", arabic: "اللهم أنت ربي لا إله إلا أنت خلقتني وأنا عبدك",
-              transliteration: "Allahumma anta rabbi la ilaha illa ant...", defaultTarget: 3),
         Dhikr(id: "rabbi-ghfirli", arabic: "رب اغفر لي ولوالدي",
               transliteration: "Rabbighfir li wa liwalidayy", defaultTarget: 100, variants: [
             "رب اغفر لي",
