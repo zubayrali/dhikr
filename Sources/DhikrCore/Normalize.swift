@@ -21,6 +21,7 @@ public enum ArabicNormalize {
             case "ى", "ی", "ئ": result.append("ي")
             case "ة", "ۃ", "ھ", "ہ": result.append("ه")
             case "ؤ": result.append("و")
+            case "\u{0621}": break  // standalone hamza ء — dropped: Nawah emits it inconsistently
             case "ک": result.append("ك")
             default: result.append(ch)
             }

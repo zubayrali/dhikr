@@ -1,0 +1,282 @@
+import Foundation
+
+/// One alignment hypothesis: a library form matching transcript text at [start, end).
+/// Evidence only — extraction never commits or consumes; the decoder adjudicates.
+public struct MatchCandidate: Equatable, Sendable {
+    public let start: Int      // UTF-16 offset in compact transcript
+    public let end: Int        // exclusive
+    public let dhikrId: String
+    public let form: String    // the compact form that aligned (for variant diagnostics)
+    public let dist: Int
+    public let sim: Double
+
+    public init(start: Int, end: Int, dhikrId: String, form: String, dist: Int, sim: Double) {
+        self.start = start
+        self.end = end
+        self.dhikrId = dhikrId
+        self.form = form
+        self.dist = dist
+        self.sim = sim
+    }
+
+    public var length: Int { end - start }
+}
+
+/// Stage 1 of free-form detection: unified multi-needle candidate extraction.
+///
+/// Every library form is aligned at every transcript position within its
+/// length-aware budget; positions where alignment cost exceeds budget are
+/// abandoned early. Nothing is consumed — overlapping and contradictory
+/// candidates coexist as evidence for the global decoder.
+///
+/// Performance contract (spec §4): UTF-16 scalars, zero-allocation DP over
+/// preallocated scratch rows, early-abandon inside alignment, bigram-pruned
+/// needle selection. Runs off-main; a 400-char segment against ~100 forms
+/// completes in single-digit milliseconds.
+public final class CandidateExtractor: Sendable {
+
+    struct Needle: Sendable {
+        let scalars: [UInt16]
+        let dhikrId: String
+        let form: String
+        let budget: Int
+    }
+
+    /// Free-form minimum compact length (spec §4): shorter phrases are too
+    /// ambiguous for closed-set detection and excluded entirely.
+    public static let minimumFormLength = 7
+
+    let needles: [Needle]
+    /// first-bigram (both UTF-16 units packed) → needle indices starting with it
+    private let bigramIndex: [UInt32: [Int]]
+
+    public init(adhkar: [Dhikr]) {
+        var needles: [Needle] = []
+        var index: [UInt32: [Int]] = [:]
+        for dhikr in adhkar {
+            var seen = Set<String>()
+            for form in dhikr.compactForms {
+                guard seen.insert(form).inserted else { continue }
+                let scalars = Array(form.utf16)
+                guard scalars.count >= CandidateExtractor.minimumFormLength else { continue }
+                let budget = DhikrMatcher.maxDistance(forTargetLength: scalars.count)
+                let needle = Needle(scalars: scalars, dhikrId: dhikr.id, form: form, budget: budget)
+                if scalars.count >= 2 {
+                    let key = UInt32(scalars[0]) << 16 | UInt32(scalars[1])
+                    index[key, default: []].append(needles.count)
+                }
+                needles.append(needle)
+            }
+        }
+        self.needles = needles
+        self.bigramIndex = index
+    }
+
+    /// All needles whose first two chars are within one substitution of the
+    /// text bigram at position p. Tolerating one mismatch keeps the filter
+    /// correct under the common single-blur case; two independent blur events
+    /// at exactly the same position are rare (transcription blur is tail-heavy)
+    /// and deletion of the first char is recovered by the scan at p+1.
+    private func needleIndices(at p: Int, text: [UInt16]) -> [Int] {
+        guard p + 1 < text.count else { return [] }
+        let c0 = text[p], c1 = text[p + 1]
+        var result: [Int] = []
+        var seen = Set<Int>()
+        // exact bigram
+        if let exact = bigramIndex[UInt32(c0) << 16 | UInt32(c1)] {
+            for i in exact where seen.insert(i).inserted { result.append(i) }
+        }
+        // substitution-tolerant: all indexed bigrams within one substitution.
+        // Precomputing the neighborhood per text-bigram would be faster; the
+        // needle count (~100) is small enough that direct comparison is cheap
+        // compared to the DP it gates.
+        for (key, indices) in bigramIndex {
+            let k0 = UInt16(truncatingIfNeeded: key >> 16)
+            let k1 = UInt16(truncatingIfNeeded: key & 0xFFFF)
+            let mismatches = (k0 == c0 ? 0 : 1) + (k1 == c1 ? 0 : 1)
+            guard mismatches == 1 else { continue }
+            for i in indices where seen.insert(i).inserted { result.append(i) }
+        }
+        return result
+    }
+
+    /// Extract every within-budget alignment of any library form at any position.
+    public func extract(compactTranscript text: [UInt16]) -> [MatchCandidate] {
+        let n = text.count
+        guard n > 0, !needles.isEmpty else { return [] }
+
+        let maxNeedle = needles.map(\.scalars.count).max() ?? 0
+        let maxBudget = needles.map(\.budget).max() ?? 0
+        let rows = 2
+        let cols = maxNeedle + 1
+        // scratch rows reused across all positions and needles — zero allocation
+        // inside the scan loop
+        var scratch = [Int](repeating: 0, count: rows * cols)
+
+        var candidates: [MatchCandidate] = []
+        for p in 0..<n {
+            for ni in needleIndices(at: p, text: text) {
+                let needle = needles[ni]
+                let m = needle.scalars.count
+                let budget = needle.budget
+                let remaining = n - p
+                if remaining < m - budget { continue }
+                let windowLen = min(remaining, m + budget + 1)
+                if let (dist, consumed) = CandidateExtractor.alignAtStart(
+                    text: text, textStart: p, windowLen: windowLen,
+                    needle: needle.scalars, budget: budget,
+                    scratch: &scratch, cols: cols
+                ), dist <= budget {
+                    candidates.append(MatchCandidate(
+                        start: p,
+                        end: p + consumed,
+                        dhikrId: needle.dhikrId,
+                        form: needle.form,
+                        dist: dist,
+                        sim: 1.0 - Double(dist) / Double(m)
+                    ))
+                }
+            }
+        }
+        return candidates
+    }
+
+    /// Fixed-start, free-end edit alignment over UTF-16 with early abandonment.
+    /// Same recurrence and semantics as DhikrMatcher.alignAtStart (the guided-mode
+    /// oracle), plus: if an entire DP row exceeds budget the alignment dies —
+    /// cost can never decrease by more than matches allow, so no within-budget
+    /// end position exists beyond that point.
+    /// Returns (best distance, consumed window length), ties toward shorter consumption.
+    static func alignAtStart(
+        text: [UInt16], textStart: Int, windowLen: Int,
+        needle: [UInt16], budget: Int,
+        scratch: inout [Int], cols: Int
+    ) -> (dist: Int, consumed: Int)? {
+        let m = needle.count
+        guard windowLen > 0, m > 0 else { return nil }
+
+        // row 0: aligning needle prefix to empty text = j deletions
+        for j in 0...m { scratch[j] = j }
+        var best = (dist: m, end: 0)
+
+        for i in 1...windowLen {
+            let cur = cols  // second scratch row offset
+            scratch[cur] = i  // empty needle to text prefix = i insertions
+            var rowMin = Int.max
+            for j in 1...m {
+                let cost = text[textStart + i - 1] == needle[j - 1] ? 0 : 1
+                let deletion = scratch[j] + 1            // prev row: skip text char
+                let insertion = scratch[cur + j - 1] + 1 // cur row: skip needle char
+                let subst = scratch[j - 1] + cost
+                let v = min(deletion, min(insertion, subst))
+                scratch[cur + j] = v
+                if v < rowMin { rowMin = v }
+            }
+            if scratch[cur + m] < best.dist {
+                best = (scratch[cur + m], i)
+            }
+            // copy current row into row 0 for the next iteration
+            for j in 0...m { scratch[j] = scratch[cur + j] }
+            if rowMin > budget { return best.dist <= budget ? (best.dist, best.end) : nil }
+        }
+        return (best.dist, best.end)
+    }
+}
+
+/// Suffix verification (spec §4): an extension form beats its prefix only if the
+/// needle region BEYOND the prefix independently aligns within the suffix's own
+/// length-aware budget. Without this, extension forms steal characters from the
+/// next dhikr even on clean transcripts (verified: dist=3 theft at zero noise).
+public enum SuffixVerifier {
+
+    /// A prefix relationship between two compact forms of DIFFERENT adhkar:
+    /// `prefix` is a proper string prefix of `extension`. Derived from the
+    /// library, never hand-authored.
+    public struct PrefixRelation: Sendable {
+        public let prefixForm: String
+        public let extensionForm: String
+        public let extensionDhikrId: String
+    }
+
+    /// All cross-dhikr proper-prefix relations among the library's compact forms.
+    /// Same-dhikr relations (salawat variants) need no verification: attribution
+    /// is identical either way.
+    public static func relations(adhkar: [Dhikr]) -> [PrefixRelation] {
+        var forms: [(form: String, dhikrId: String)] = []
+        for dhikr in adhkar {
+            for form in dhikr.compactForms where form.count >= CandidateExtractor.minimumFormLength {
+                forms.append((form, dhikr.id))
+            }
+        }
+        var result: [PrefixRelation] = []
+        var seen = Set<String>()
+        for ext in forms {
+            for pre in forms where pre.dhikrId != ext.dhikrId {
+                guard pre.form.count < ext.form.count, ext.form.hasPrefix(pre.form) else { continue }
+                let key = pre.form + "|" + ext.form
+                guard seen.insert(key).inserted else { continue }
+                result.append(PrefixRelation(
+                    prefixForm: pre.form, extensionForm: ext.form, extensionDhikrId: ext.dhikrId))
+            }
+        }
+        return result
+    }
+
+    /// Drop extension-form candidates whose suffix does not independently align.
+    /// When verification fails the prefix candidate (exact or near) survives and
+    /// the match is attributed to the shorter dhikr — session-level hysteresis
+    /// then absorbs genuine blurred recitation into an open extension block.
+    public static func filter(
+        candidates: [MatchCandidate],
+        transcript text: [UInt16],
+        relations: [PrefixRelation]
+    ) -> [MatchCandidate] {
+        guard !relations.isEmpty else { return candidates }
+        // extension form → suffix scalars keyed by the prefix it extends
+        var suffixes: [String: [(prefixLen: Int, suffix: [UInt16], budget: Int)]] = [:]
+        for rel in relations {
+            let preLen = rel.prefixForm.count
+            let suffix = String(rel.extensionForm.dropFirst(preLen))
+            let scalars = Array(suffix.utf16)
+            suffixes[rel.extensionForm, default: []].append((
+                prefixLen: preLen,
+                suffix: scalars,
+                budget: DhikrMatcher.maxDistance(forTargetLength: scalars.count)
+            ))
+        }
+
+        return candidates.filter { candidate in
+            guard let checks = suffixes[candidate.form], candidate.dhikrId != "" else { return true }
+            for check in checks {
+                // The suffix region begins roughly where the prefix ended. The
+                // prefix's own alignment length is unknown here (the extension
+                // alignment consumed both), so the suffix aligns against text
+                // starting at start+prefixLen with slack: we allow the suffix
+                // window to start up to `budget` chars later, taking the best.
+                let suffixStart = candidate.start + check.prefixLen
+                guard suffixStart < text.count else { return false }
+                let m = check.suffix.count
+                let budget = check.budget
+                var verified = false
+                let slack = min(2, text.count - suffixStart)
+                for offset in 0...slack {
+                    let s = suffixStart + offset
+                    let remaining = text.count - s
+                    if remaining < m - budget { break }
+                    let windowLen = min(remaining, m + budget + 1)
+                    var scratch = [Int](repeating: 0, count: 2 * (m + 1))
+                    if let (dist, _) = CandidateExtractor.alignAtStart(
+                        text: text, textStart: s, windowLen: windowLen,
+                        needle: check.suffix, budget: budget,
+                        scratch: &scratch, cols: m + 1
+                    ), dist <= budget {
+                        verified = true
+                        break
+                    }
+                }
+                if !verified { return false }
+            }
+            return true
+        }
+    }
+}

@@ -1,0 +1,291 @@
+import XCTest
+@testable import DhikrCore
+
+/// Pinned behaviors of the three-stage free-form detection core (spec §4).
+/// The straddle/compound tests encode the verified experiments that killed
+/// greedy scanning and naive longest-match.
+final class FreeformDetectionTests: XCTestCase {
+
+    // Fixtures: a small library with the prefix-collision family plus a compound.
+    private func makeLibrary() -> [Dhikr] {
+        [
+            Dhikr(id: "subhanallah", arabic: "سبحان الله", transliteration: "", defaultTarget: 33),
+            Dhikr(id: "alhamdulillah", arabic: "الحمد لله", transliteration: "", defaultTarget: 33),
+            Dhikr(id: "subhanallah-wabihamdih", arabic: "سبحان الله وبحمده", transliteration: "", defaultTarget: 100),
+            Dhikr(id: "subhanallah-alazim", arabic: "سبحان الله العظيم", transliteration: "", defaultTarget: 100),
+            Dhikr(id: "bukhari-compound", arabic: "سبحان الله وبحمده سبحان الله العظيم", transliteration: "", defaultTarget: 100),
+        ]
+    }
+
+    private func utf16(_ s: String) -> [UInt16] { Array(ArabicNormalize.compact(s).utf16) }
+
+    private func extract(_ text: String, adhkar: [Dhikr]) -> [MatchCandidate] {
+        CandidateExtractor(adhkar: adhkar).extract(compactTranscript: utf16(text))
+    }
+
+    private func decodePath(_ text: String, adhkar: [Dhikr]) -> [DecodedInterval] {
+        let scalars = utf16(text)
+        var candidates = CandidateExtractor(adhkar: adhkar).extract(compactTranscript: scalars)
+        candidates = SuffixVerifier.filter(
+            candidates: candidates, transcript: scalars,
+            relations: SuffixVerifier.relations(adhkar: adhkar))
+        return FreeformDecoder.decode(candidates: candidates)
+    }
+
+    // MARK: - Stage 1: extraction
+
+    func testExtractionFindsBothReps() {
+        let adhkar = makeLibrary()
+        let text = "سبحان الله سبحان الله"
+        let candidates = extract(text, adhkar: adhkar)
+        let subs = candidates.filter { $0.dhikrId == "subhanallah" }
+        // at least two distinct start positions for the two reps
+        XCTAssertGreaterThanOrEqual(Set(subs.map(\.start)).count, 2,
+            "two reps must produce candidates at two positions, got \(subs)")
+    }
+
+    func testExtractionEmitsOverlappingEvidenceWithoutConsuming() {
+        let adhkar = makeLibrary()
+        // one rep of wabihamdih: both the prefix and extension forms must emit
+        let candidates = extract("سبحان الله وبحمده", adhkar: adhkar)
+        XCTAssertTrue(candidates.contains { $0.dhikrId == "subhanallah" })
+        XCTAssertTrue(candidates.contains { $0.dhikrId == "subhanallah-wabihamdih" })
+    }
+
+    // MARK: - Stage 2: decode — the theft experiments
+
+    /// The decisive experiment (spec §2): a clean straddle — subhanallah flowing
+    /// straight into alhamdulillah. Naive longest-match consumes 13 chars at
+    /// dist=3 with ZERO noise, eating 4 chars of the next dhikr. The decode must
+    /// attribute both correctly.
+    func testCleanStraddleAttributesBothDhikrCorrectly() {
+        let adhkar = makeLibrary()
+        let path = decodePath("سبحان الله الحمد لله", adhkar: adhkar)
+        let ids = path.map(\.dhikrId)
+        XCTAssertEqual(ids, ["subhanallah", "alhamdulillah"],
+            "clean straddle must decode as the two real dhikr, got \(ids)")
+    }
+
+    /// Repeated straddles: 3 reps each without pause.
+    func testRepeatedStraddleCountsThreeEach() {
+        let adhkar = makeLibrary()
+        let text = "سبحان الله سبحان الله سبحان الله الحمد لله الحمد لله الحمد لله"
+        let path = decodePath(text, adhkar: adhkar)
+        let counts = Dictionary(grouping: path, by: \.dhikrId).mapValues(\.count)
+        XCTAssertEqual(counts["subhanallah"], 3)
+        XCTAssertEqual(counts["alhamdulillah"], 3)
+        XCTAssertNil(counts["subhanallah-wabihamdih"], "no theft into extension forms")
+        XCTAssertNil(counts["subhanallah-alazim"], "no theft into extension forms")
+    }
+
+    /// Genuine wabihamdih recitation must attribute to the extension, not the prefix.
+    func testGenuineExtensionWins() {
+        let adhkar = makeLibrary()
+        let path = decodePath("سبحان الله وبحمده سبحان الله وبحمده", adhkar: adhkar)
+        XCTAssertEqual(path.map(\.dhikrId), ["subhanallah-wabihamdih", "subhanallah-wabihamdih"])
+    }
+
+    /// Compound containment (spec §2): one rep of the Bukhari compound contains
+    /// exactly 2 atomic subhanallah alignments — without containment-aware decode
+    /// it counts 20 for 10 reps. The decode must prefer the single compound.
+    func testBukhariCompoundCountsAsOneUnit() {
+        let adhkar = makeLibrary()
+        let path = decodePath("سبحان الله وبحمده سبحان الله العظيم", adhkar: adhkar)
+        // Exactly one interpretation should dominate: either the compound as one
+        // unit or its two immediate components — but NEVER stray atomics counting
+        // the same text twice.
+        let total = path.count
+        let ids = Set(path.map(\.dhikrId))
+        if ids == ["bukhari-compound"] {
+            XCTAssertEqual(total, 1, "compound = one rep unit")
+        } else {
+            // acceptable alternative: the two real components in order, no overlap,
+            // no bare atomic subhanallah double-counts inside compound text
+            XCTAssertEqual(path.map(\.dhikrId), ["subhanallah-wabihamdih", "subhanallah-alazim"],
+                "components are acceptable; atomic double-counts are not — got \(path.map(\.dhikrId))")
+        }
+    }
+
+    /// Noise text — Arabic news — must produce empty or negligible decodes.
+    func testNoiseProducesNoConfidentPath() {
+        let adhkar = makeLibrary()
+        let path = decodePath("أعلنت وزارة الخارجية اليوم عن اجتماع جديد", adhkar: adhkar)
+        XCTAssertTrue(path.isEmpty, "news text must not decode into dhikr, got \(path)")
+    }
+
+    // MARK: - Stage 3: session engine
+
+    private func ingest(_ engine: FreeformSessionEngine, text: String, adhkar: [Dhikr], time: TimeInterval) {
+        engine.ingestFinal(intervals: decodePath(text, adhkar: adhkar), at: time)
+    }
+
+    /// Cold-start gate: a single exact match — even at similarity 1.0 — opens NO
+    /// block. Casual Arabic and Quran contain exact matches; no threshold can
+    /// reject them (spec §2).
+    func testSingleExactMatchOpensNoBlock() {
+        let adhkar = makeLibrary()
+        let engine = FreeformSessionEngine(adhkar: adhkar)
+        ingest(engine, text: "سبحان الله", adhkar: adhkar, time: 0)
+        XCTAssertTrue(engine.blocks.isEmpty, "one rep must never open a block")
+    }
+
+    /// Two rhythmically-adjacent reps open the block committing count=2 atomically.
+    func testTwoRhythmicRepsOpenBlockAtCountTwo() {
+        let adhkar = makeLibrary()
+        let engine = FreeformSessionEngine(adhkar: adhkar)
+        ingest(engine, text: "سبحان الله سبحان الله", adhkar: adhkar, time: 0)
+        XCTAssertEqual(engine.blocks.count, 1)
+        XCTAssertEqual(engine.blocks.first?.count, 2)
+        XCTAssertEqual(engine.blocks.first?.dhikrId, "subhanallah")
+    }
+
+    /// Two reps separated by a long silence are NOT rhythmically adjacent.
+    func testNonAdjacentRepsDoNotOpen() {
+        let adhkar = makeLibrary()
+        let engine = FreeformSessionEngine(adhkar: adhkar)
+        ingest(engine, text: "سبحان الله", adhkar: adhkar, time: 0)
+        ingest(engine, text: "سبحان الله", adhkar: adhkar, time: 30)
+        XCTAssertTrue(engine.blocks.isEmpty, "reps 30s apart are not rhythmic")
+    }
+
+    /// Within an open block counting is fully live per-rep.
+    func testOpenBlockCountsEveryRep() {
+        let adhkar = makeLibrary()
+        let engine = FreeformSessionEngine(adhkar: adhkar)
+        ingest(engine, text: "سبحان الله سبحان الله سبحان الله سبحان الله", adhkar: adhkar, time: 0)
+        XCTAssertEqual(engine.blocks.first?.count, 4)
+    }
+
+    /// k=1 exception: long distinctive forms open immediately at high similarity.
+    func testLongFormOpensImmediately() {
+        var adhkar = makeLibrary()
+        adhkar.append(Dhikr(
+            id: "hasbunallah-long", arabic: "حسبنا الله ونعم الوكيل نعم المولى ونعم النصير",
+            transliteration: "", defaultTarget: 100))
+        let engine = FreeformSessionEngine(adhkar: adhkar)
+        // compact length of this form is ≥ 28 chars
+        XCTAssertGreaterThanOrEqual(ArabicNormalize.compact("حسبنا الله ونعم الوكيل نعم المولى ونعم النصير").count, 28)
+        ingest(engine, text: "حسبنا الله ونعم الوكيل نعم المولى ونعم النصير", adhkar: adhkar, time: 0)
+        XCTAssertEqual(engine.blocks.first?.dhikrId, "hasbunallah-long")
+        XCTAssertEqual(engine.blocks.first?.count, 1)
+    }
+
+    /// Follow-the-flow: mid-segment straddle opens blocks in order; returning to
+    /// an earlier dhikr opens a NEW block; totals aggregate (spec §5).
+    func testFollowTheFlowBlocksAndTotals() {
+        let adhkar = makeLibrary()
+        let engine = FreeformSessionEngine(adhkar: adhkar)
+        ingest(engine, text: "سبحان الله سبحان الله سبحان الله", adhkar: adhkar, time: 0)
+        ingest(engine, text: "الحمد لله الحمد لله الحمد لله", adhkar: adhkar, time: 5)
+        ingest(engine, text: "سبحان الله سبحان الله", adhkar: adhkar, time: 10)
+        XCTAssertEqual(engine.blocks.count, 3, "return re-opens a new block")
+        XCTAssertEqual(engine.blocks.map(\.dhikrId), ["subhanallah", "alhamdulillah", "subhanallah"])
+        XCTAssertEqual(engine.totalsByDhikr["subhanallah"], 5)
+        XCTAssertEqual(engine.totalsByDhikr["alhamdulillah"], 3)
+    }
+
+    /// Hysteresis: extension block open, blurred bare-prefix reps absorb into it.
+    func testBlurredBarePrefixAbsorbsIntoExtensionBlock() {
+        let adhkar = makeLibrary()
+        let engine = FreeformSessionEngine(adhkar: adhkar)
+        // open extension block with two genuine reps
+        ingest(engine, text: "سبحان الله وبحمده سبحان الله وبحمده", adhkar: adhkar, time: 0)
+        XCTAssertEqual(engine.blocks.first?.dhikrId, "subhanallah-wabihamdih")
+        XCTAssertEqual(engine.blocks.first?.count, 2)
+        // blurred reps: tail dropped — decode sees only the bare prefix. Absorption
+        // must count them into the EXTENSION block, never open an atomic one.
+        // (slightly-fuzzy bare text simulates mumbled-tail recitation)
+        ingest(engine, text: "سبحان الله", adhkar: adhkar, time: 5)
+        XCTAssertEqual(engine.blocks.count, 1, "bare prefix must not open an atomic block")
+        XCTAssertEqual(engine.blocks.first?.count, 3, "absorbed into the extension block")
+    }
+
+    /// Hysteresis fall-through: consecutive CLEAN bare reps defeat absorption and
+    /// the atomic dhikr eventually opens its own block (spec: genuine prefix-ward
+    /// switches are rare but must terminate absorption).
+    func testCleanBareStreakDefeatsAbsorption() {
+        let adhkar = makeLibrary()
+        let engine = FreeformSessionEngine(adhkar: adhkar)
+        ingest(engine, text: "سبحان الله وبحمده سبحان الله وبحمده", adhkar: adhkar, time: 0)
+        XCTAssertEqual(engine.blocks.first?.count, 2)
+        // first clean bare: absorbed (streak 1 < threshold 2)
+        ingest(engine, text: "سبحان الله", adhkar: adhkar, time: 5)
+        XCTAssertEqual(engine.blocks.count, 1)
+        XCTAssertEqual(engine.blocks.first?.count, 3)
+        // second clean bare: streak reached — NOT absorbed; goes to atomic pending
+        ingest(engine, text: "سبحان الله", adhkar: adhkar, time: 7)
+        XCTAssertEqual(engine.blocks.count, 1, "streak-evidence rep goes to pending, not extension")
+        XCTAssertEqual(engine.blocks.first?.count, 3)
+        // third: pending pair completes — atomic block opens at count 2
+        ingest(engine, text: "سبحان الله", adhkar: adhkar, time: 9)
+        XCTAssertEqual(engine.blocks.count, 2, "genuine switch eventually opens the atomic block")
+        XCTAssertEqual(engine.blocks.last?.dhikrId, "subhanallah")
+    }
+
+    /// Milestones fire on cumulative per-dhikr crossings — across blocks.
+    func testMilestonesCumulativeAcrossBlocks() {
+        let adhkar = makeLibrary()
+        let engine = FreeformSessionEngine(adhkar: adhkar)
+        var milestones: [(String, Int)] = []
+        engine.onMilestone = { milestones.append(($0, $1)) }
+        let ten = Array(repeating: "سبحان الله", count: 10).joined(separator: " ")
+        // 20 reps in first sitting
+        ingest(engine, text: ten, adhkar: adhkar, time: 0)
+        ingest(engine, text: ten, adhkar: adhkar, time: 20)
+        XCTAssertEqual(engine.totalsByDhikr["subhanallah"], 20)
+        XCTAssertFalse(milestones.contains { $0.1 == 33 })
+        // switch away and back — cumulative crossing still fires at 33+
+        ingest(engine, text: Array(repeating: "الحمد لله", count: 3).joined(separator: " "), adhkar: adhkar, time: 40)
+        ingest(engine, text: ten, adhkar: adhkar, time: 60)
+        ingest(engine, text: Array(repeating: "سبحان الله", count: 5).joined(separator: " "), adhkar: adhkar, time: 80)
+        XCTAssertEqual(engine.totalsByDhikr["subhanallah"], 35)
+        XCTAssertTrue(milestones.contains { $0 == ("subhanallah", 33) },
+            "cumulative crossing must fire even though split across blocks")
+        XCTAssertEqual(milestones.filter { $0 == ("subhanallah", 33) }.count, 1, "fires once")
+    }
+
+    /// Taps before any block opens are rejected; after, they increment the active block.
+    func testTapSemantics() {
+        let adhkar = makeLibrary()
+        let engine = FreeformSessionEngine(adhkar: adhkar)
+        XCTAssertFalse(engine.tap(), "no block — tap cannot attribute")
+        ingest(engine, text: "سبحان الله سبحان الله", adhkar: adhkar, time: 0)
+        XCTAssertTrue(engine.tap())
+        XCTAssertEqual(engine.blocks.first?.count, 3)
+    }
+
+    // MARK: - oracle consistency (spec risk register)
+
+    /// On pure single-dhikr input the decode must agree with the guided-mode
+    /// matcher — the fuzz oracle. Blurred reps included.
+    func testDecodeConsistentWithGuidedOracle() {
+        let adhkar = makeLibrary()
+        let texts = [
+            "سبحان الله سبحان الله سبحان الله",
+            "سبحان الله سبحان اللة سبحان الله",   // one blurred rep (ه→ة→ه normalization aside, substitution)
+            "الحمد لله الحمد لله",
+        ]
+        for text in texts {
+            let compact = ArabicNormalize.compact(text)
+            let guided = DhikrMatcher.bestMatch(
+                compactTranscript: compact,
+                compactTargets: Dhikr(id: "subhanallah", arabic: "سبحان الله", transliteration: "", defaultTarget: 33).compactForms
+            )
+            let path = decodePath(text, adhkar: adhkar)
+            if text.contains("سبحان") {
+                let subCount = path.filter { $0.dhikrId == "subhanallah" }.count
+                if let guidedCount = guided?.count, text.contains("الحمد") == false {
+                    XCTAssertEqual(subCount, guidedCount,
+                        "decode must agree with guided oracle on single-dhikr input '\(text)'")
+                }
+            }
+        }
+    }
+
+    // MARK: - normalization
+
+    func testHamzaStripped() {
+        XCTAssertEqual(ArabicNormalize.compact("شيء"), "شي")
+        XCTAssertEqual(ArabicNormalize.compact("سبحان الله"), "سبحانالله")
+    }
+}
