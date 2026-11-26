@@ -269,22 +269,31 @@ struct SessionPanelView: View {
                 .frame(height: 110)
             }
 
-            // per-dhikr totals strip — cumulative across blocks (spec §5)
+            // per-dhikr totals strip — cumulative across blocks (spec §5).
+            // ALL tracked adhkar are shown (horizontally scrollable when they
+            // overflow) — capping the list hid exactly the active dhikr when
+            // it was the 5th, which read as "not being tracked".
             if let ff = controller.freeform, !ff.totalsByDhikr.isEmpty {
-                HStack(spacing: 12) {
-                    ForEach(Array(ff.totalsByDhikr.sorted { $0.value > $1.value }.prefix(4)), id: \.key) { id, total in
-                        VStack(spacing: 1) {
-                            Text("\(total)")
-                                .font(.system(size: 13, weight: .semibold, design: .rounded))
-                                .monospacedDigit()
-                            Text(DhikrLibrary.dhikr(id)?.transliteration ?? id)
-                                .font(.system(size: 8))
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 12) {
+                        ForEach(Array(ff.totalsByDhikr.sorted { $0.value > $1.value }), id: \.key) { id, total in
+                            let isActive = ff.blocks.first(where: { $0.id == ff.activeBlockId })?.dhikrId == id
+                            VStack(spacing: 1) {
+                                Text("\(total)")
+                                    .font(.system(size: 13, weight: .semibold, design: .rounded))
+                                    .monospacedDigit()
+                                    .foregroundStyle(isActive ? .green : .primary)
+                                Text(DhikrLibrary.dhikr(id)?.transliteration ?? id)
+                                    .font(.system(size: 8))
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
                         }
                     }
+                    .padding(.horizontal, 2)
                 }
-                .padding(.vertical, 4)
+                .frame(height: 30)
+                .padding(.vertical, 2)
             }
 
             HStack(spacing: 10) {
