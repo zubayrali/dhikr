@@ -276,14 +276,12 @@ N minutes without DETECTED DHIKR — not silence, since real environments never 
 quiet. Clock refreshes on any decode interval; the 14s segment cap structurally
 prevents starvation during continuous recitation.
 
-## MISSION STATE: open-set repetition mining (Phase 4 implementation complete)
+## MISSION STATE: open-set repetition mining (COMPLETE)
 
 Spec: docs/superpowers/specs/2026-11-27-open-set-repetition-mining-design.md.
-Phase 3 validation is complete. Phase 4 persistence/UI integration is
-implemented; Phase 5 final verification/validation evidence has NOT started.
-The pure core is `FreeformDetectionPipeline` + `RollingTranscriptBuffer` +
-`RepetitionMiner` in DhikrCore, and `eval/harness/pipeline_eval.swift` now
-exercises that production pipeline rather than a duplicated eval scaffold.
+All five implementation phases are complete. The pure core is
+`FreeformDetectionPipeline` + `RollingTranscriptBuffer` + `RepetitionMiner`
+in DhikrCore, and `eval/harness/pipeline_eval.swift` now exercises that production pipeline rather than a duplicated eval scaffold.
 `PIPELINE_OPENSET=0` remains the closed-set ablation switch.
 
 Phase 4 integration facts (do not regress):
@@ -320,6 +318,21 @@ Hard-won Phase 3 correctness rules (do not regress):
   through to the next-ranked candidate instead of caching failure forever.
 - No `RepetitionMiner.Config` defaults were changed in Phase 3. The fixes above
   are structural, not threshold tuning.
+
+Measured Phase 5 evidence (2026-11-27):
+- Final `swift test`: 155/155 passing. Phase 4 added eight persistence and
+  restore/rehydrate tests over the Phase 3 baseline of 147.
+- Final `./eval/harness/build.sh && ./eval/harness/run-corpus.sh`: 30/30 with
+  `PIPELINE_OPENSET=1` and 30/30 with `PIPELINE_OPENSET=0`. Latency regression
+  stayed median 0.77s, p90/max 1.11s, 10/10 measured.
+- Final `./build.sh`: green; both universal slices verified minos 14.0 / sdk
+  27.2 and the app is signed with the stable `Dhikr Development` identity.
+- Visual QA used the Background Music loopback device to replay
+  `rabbi-zidni-x10.wav` into a live free-form session. The popover discovered
+  `رب زدني علما` as a `Discovered phrase` at count 10 with the compact
+  `Save to Library` button in both dark and light mode. The button opened the
+  Adhkar main-window editor with Arabic prefilled and default target 100 in
+  both appearances. QA store/audio/appearance state was restored afterwards.
 
 Measured Phase 3 evidence (2026-11-27):
 - `eval/harness/run-corpus.sh`: 30/30 with `PIPELINE_OPENSET=1` and 30/30 with
