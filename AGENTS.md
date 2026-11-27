@@ -53,6 +53,17 @@ swift test          # all tests must pass
 ./build.sh run      # build + launch in menu bar
 ```
 
+## Hard-won: SwiftPM linked SDK trap (do not regress)
+
+SwiftPM can link a `.macOS(.v14)` executable as `minos 14.0 / sdk 14.0` even when
+the active toolchain is Xcode 26/27 — verified with `otool -l` and `vtool
+-show-build` on both universal slices. That Mach-O SDK version opts the process
+into legacy macOS behavior and blocks native macOS 26 window/popover rendering.
+`build.sh` therefore passes an explicit linker `-platform_version`, canonicalizes
+mismatches with `vtool` before codesigning, and hard-fails if any slice is below
+`sdk 26.0` or differs from `minos 14.0`. Do not remove that guard; a green build
+must show `minos 14.0` and the active SDK on both `arm64` and `x86_64`.
+
 ## Signing & TCC (hard-won, do not regress)
 
 NEVER ship ad-hoc signed builds. Ad-hoc signatures produce a cdhash-based
@@ -301,3 +312,220 @@ https://github.com/Beingpax/VoiceInk.git, key file Infrastructure/Audio/Devices/
   queue.sync onto that same queue (use NSLock for shared state).
 - VoiceInk matches devices for recording by inputChannels + clamshell state too —
   not ported, overkill for now.
+
+## UI rewrite (phased, user-specified 2026-11-26 — authoritative scope)
+
+**Invariant: do not modify** `DhikrCore`, `NawahRecognizer`, `NawahCoreMLTranscriber`,
+`SileroVAD`, `AudioCapture`, the 98 tests or 20 corpus gates. The ONLY core addition
+permitted (Phase 3): read-only `DhikrStore.dayLogs(in:)` + pure unit-tested
+`HistoryAnalytics` struct. Verified after Phase 1: 98/98 tests, 20/20 corpus gates,
+`./build.sh` signed universal build — keep it that way after every phase.
+
+**Phase 1 — Design System: COMPLETE** (`Sources/DhikrApp/Design/`, uncommitted as of
+2026-11-26). `Tokens.swift` = `DS.Colors` (calm green accent, dynamic light/dark neutral
+surfaces, semantic warning/error), `DS.Typography` (Latin scale + GeezaPro Arabic tokens),
+`DS.Spacing`/`DS.Radius`/`DS.Layout`. `Components.swift` = `PanelSurface`, `Card`,
+`CardHeader`, `SettingsCard`, `SettingsRow`, `ProgressTrack`, `HairlineDivider`,
+`CanvasBarChart` (Canvas-based; named to avoid shadowing SwiftUI.Canvas).
+
+Phase 1 hard-won details (do not regress — user-reviewed):
+- `NSColor(srgbRed:)`, NEVER `calibratedRed:` — calibrated shifts hex colors on P3 displays.
+- `panelBackground` alpha 0.68 light / 0.42 dark ON PURPOSE: higher values kill the
+  `.regularMaterial` vibrancy underneath (Vorssaint pattern). `panelWidth` = 332.
+- `SettingsRow` has ZERO vertical padding — `SettingsCard`'s VStack spacing owns inter-row
+  rhythm. Rows must sit DIRECTLY in SettingsCard content, NOT wrapped in VStack(spacing: 0).
+- `ProgressTrack(showsTrack:)` — false for Phase 3 per-dhikr ranking bars (XStats pattern).
+- `hairline` boosts alpha when `accessibilityDisplayShouldIncreaseContrast` (Vorssaint pattern).
+- `Card` reads custom `@Environment(\.isPopover)` → compact 8pt padding; Phase 4 popover
+  must inject `.environment(\.isPopover, true)` at its root.
+- Offscreen-render trap: layer-backed NSControls (Toggle) NEVER draw into NSBitmapImageRep
+  captures — even a plain HStack+Toggle control renders blank. Not a component defect;
+  don't re-investigate, use drawable placeholders for visual QA of layout instead.
+- Visual QA workflow: compile Tokens/Components + a catalog main.swift with plain swiftc
+  into /tmp, render light+dark via NSHostingView, inspect PNGs.
+
+**Phase 2 — Unified Main Window** (`Sources/DhikrApp/Window/`): `MainWindowController`
+(NSWindow fullSizeContentView, autosaved frame, visibility tracking XStats-pattern,
+opened via footer button / right-click menu / ⌘, or ⌘H-safe shortcuts) +
+`MainWindowView` (NavigationSplitView, 4 sidebar items: History / Routines / Adhkar /
+Settings). Settings uses SettingsCard/SettingsRow layout: Sessions+auto-end, Reminders,
+Audio input device, Privacy/recording. Routines = full-width composer (no 300px squeeze).
+Adhkar = searchable library, canonical forms + variants, custom dhikr editor with
+collision guard.
+
+**Phase 3 — History & Calendar** (`Sources/DhikrCore/HistoryAnalytics.swift` +
+`Sources/DhikrApp/History/`): `DhikrStore.dayLogs(in:)` scans existing day-YYYY-MM-DD.json
+(sessions populate immediately). Pure unit-tested aggregation: month totals, active days,
+streak, relative intensity buckets, per-dhikr breakdown. XStats-inspired interactive
+Month Calendar + Week/Month bar chart + Day detail card.
+
+**Phase 4 — Rebuilt Menu-Bar Popover** (`Sources/DhikrApp/Panel/`): rebuild AmbientPanel +
+SessionPanelView on PanelSurface/Card: dynamic screen-height-capped scrolling, clean
+active-session view (guided & free-form), quick-launch picker (Free listening + custom
+routines + quick adhkar search/launch), today's count pill, buttons opening History /
+Library / Settings in main window. THEN retire standalone SettingsWindowController and
+inline LibraryForms.
+
+## Native popover rebuild (hard-won, do not regress)
+
+- `AmbientPanel` is a real `NSPopover`; AppKit owns the arrow/material/corners. Do not
+  reintroduce an outer `PanelSurface` or the old `+26` `contentSize` workaround. A single
+  persistent `NSHostingController` with `.preferredContentSize` owns sizing; only the
+  root view is replaced per open. `hasFullSizeContent` is macOS 26+ only.
+- The popover intentionally uses `.applicationDefined` because the input-device `Picker`
+  opens a separate menu window. The outside-click monitors must keep clicks in menu-style
+  windows and inside the anchored status-item rect alive; teardown happens in
+  `popoverDidClose`. Verified behavior: first Esc closes the open menu, second Esc closes
+  the popover; clicking the status item toggles; clicking outside dismisses.
+- `OverlayScrollView` is the Vorssaint sizing primitive: `.overlay` scrollers (never a
+  legacy right gutter), content width pinned to the clip view, natural height reported
+  from `NSHostingView.fittingSize` after every AppKit layout pass, and a 0.5pt guard to
+  break measure→resize loops. Do not replace it with SwiftUI `ScrollView` in the popover.
+- Measured height is not license to recreate the 900pt skyscraper: lists still need
+  product viewport caps (Adhkar 240, Routines 176) in addition to the anchor-screen cap.
+  The Adhkar tab once expanded to the full screen when measurement was treated as the
+  desired height; compact filtered/search results should shrink instead.
+- Popover glass is `.regularMaterial` + `DS.Colors.popoverBackdrop` on macOS 26+, clear
+  before 26 so AppKit's native inset material remains untouched. Cards use the translucent
+  popover tokens, never the opaque main-window card colors.
+- GUI QA is possible without Orca: `screencapture` works, System Events can click
+  `menu bar item 1 of menu bar 2` of process `Dhikr`, and Quartz mouse/scroll events can
+  drive tabs/menus. `CGWindowListCopyWindowInfo` reports the popover's logical bounds
+  (panel + shadow/arrow margins), useful for asserting height changes.
+## Native-window rewrite handoff (2026-11-27 — supersedes stale phase numbering)
+
+The "UI rewrite" phase numbers above are historical implementation notes, not the
+current user-approved native rewrite plan. Current plan status:
+
+1. SDK stamping/bundle metadata: COMPLETE. Both universal slices verify `minos 14.0`,
+   `sdk >= 26` (currently 27.2); signing remains `Dhikr Development`.
+2. Native popover rebuild: COMPLETE and user-reviewed. Do not regress the invariants above.
+3. Main-window chrome, activation policy, and native sidebar: COMPLETE (2026-11-27).
+4. Semantic native tokens/surfaces: COMPLETE (2026-11-27).
+5. Main-window content polish: COMPLETE (2026-11-27).
+6. NEXT: final verification/visual QA.
+
+Current verification baseline is 108/108 `swift test` and 20/20 corpus gates, not the
+older 98-test count mentioned above.
+
+Already completed ahead of the old Phase 5 scope: Adhkar and Routines now use pinned
+master/detail columns with independent scrolling. Selecting a low list row keeps the
+detail/editor visible; search/header remain pinned. Do not redo that work.
+
+Phase 3 hard-won findings (2026-11-27, do not regress):
+- `WindowActivationPolicy` is reference-counted. Measured runtime transitions:
+  `.accessory` with no main window, `.regular` while open, still `.regular` when
+  minimized or hidden, then `.accessory` again after close. `Cmd+W` close and
+  `Cmd+M` minimize are native Window-menu shortcuts.
+- The main window is `NSWindow(contentViewController:)` with
+  `host.sizingOptions = []`; there is no `WindowChrome`, `.fullSizeContentView`,
+  forced background color, or empty `NSToolbar`. SwiftUI/`NavigationSplitView` owns
+  the native macOS 26 titlebar and floating sidebar. Do not reintroduce
+  `.tint(DS.Colors.accent)`: the sidebar now follows the user's system accent.
+- `contentMinSize` is not enough in an AutoLayout hosting hierarchy. The hosting
+  view also has explicit 840x540 minimum width/height constraints; measured minimum
+  outer window frame is 840x592 because the native titlebar occupies 52pt. Frame
+  autosave persists the content rect (840x540) and restores the same 840x592 outer
+  frame across close/reopen.
+- Detail sizing is stable: at an enlarged 1000x700 frame, History/Routines/Adhkar/
+  Settings all remained exactly 1000x700 across repeated section switches. The
+  `GeometryReader` detail bound is required, not optional.
+- Native sidebar verification: toolbar button and `Ctrl+Cmd+S` hide/show it, the
+  list exposes native outline rows to accessibility, arrow-up/down changes sections,
+  and selection uses the system accent. Popover verification after the activation
+  change: status-item click opens/toggles the popover, its Settings button closes it
+  and opens the main window, and the main window/status-item interaction still works
+  while the window is open.
+- GUI QA trap: LaunchServices `open Dhikr.app` can no-op into an already running old
+  instance, so screenshots/accessibility inspection may silently show the previous
+  build. Quit the running Dhikr before launching a QA build or verify the process
+  start time; `terminateSiblingInstances` cannot help when no new process starts.
+
+Phase 4 hard-won findings (2026-11-27, do not regress):
+- `Card` is now exactly Vorssaint's `SettingsCard` shape: padding 16, no parameters,
+  no border stroke, `.background(.quaternary.opacity(0.35), in: RoundedRectangle(
+  cornerRadius: 16, style: .continuous))`. Do not reintroduce opaque fills or hairline
+  card borders in the main window. The dead components `PanelSurface` and
+  `CanvasBarChart` are deleted, along with the dead `isPopover` environment key
+  (the popover uses only `PopoverGlassCard` in `SessionPanelView`).
+- Retired opaque surface hex tokens: `windowBackground`, `panelBackground`,
+  `sidebarBackground`, `cardBackground`, `cardBackgroundMuted`, `controlBackground`
+  are all deleted from `Tokens.swift` with zero references remaining. Kept: `accent`
+  family (brand/data emphasis), `warning`/`error`, popover glass tokens
+  (`popoverCardFill`, `popoverControlFill`, `popoverHairline`, `popoverBackdrop`),
+  `chartTrack`, alpha-based `hairline`, and semantic text colors.
+- Typography tokens are native SwiftUI semantic styles: `headline/body/callout/
+  subheadline/footnote/caption` map to the same-named `Font` styles, `bodyEmphasis` is
+  `.body.weight(.medium)`, `captionEmphasis` is `.caption.weight(.semibold)`. Measured
+  truth on macOS 26: semantic `.body` line height is 18pt vs 16pt for manual 13pt
+  system font — rows get slightly taller, which is the intended native rhythm.
+  `.caption`/`.caption2`/`.footnote` all render at the same 10pt default size on
+  macOS, so the old hand-rolled 9pt caption tier no longer exists; the popover was
+  visually verified unclipped after this change. Unused `largeTitle/title/title2`
+  tokens were deleted; use `Font.title2.bold()` directly if a content header needs it.
+- The user-specified Phase 5 empty-calendar-cell fix landed early because it was the
+  last `cardBackgroundMuted` usage: empty cells are now `Color.primary.opacity(0.04)`.
+  The two `controlBackground` fill sites in `RoutinesView` (step-number badge circle,
+  dhikr step picker row) are `Color.primary.opacity(0.07)` as a semantic stopgap;
+  Phase 5 replaces that picker with a native `.pickerStyle(.menu)` control anyway.
+- GUI QA input trap: coordinate clicks on sidebar rows only land when Dhikr is
+  frontmost AND the click target is verified against live AX row positions (rows are
+  `window > group > split group > group > scroll area > outline > row`, pitch 32pt).
+  Synthetic `key code` arrows only change selection when the list itself holds focus;
+  `perform action "AXPress"` on outline rows does NOT change `List(selection:)`.
+  When sections won't switch, re-read the live window title and row positions instead
+  of trusting earlier measurements.
+
+Phase 5 hard-won findings (2026-11-27, do not regress):
+- The routine step picker is a native `Picker.pickerStyle(.menu)` — verified as a real
+  `AXPopUpButton` whose menu lists all 32 entries with checkmark and system accent.
+  Item labels are transliteration-only (arabic fallback when empty): a combined
+  arabic+latin label truncates and bidi-garbles inside NSPopUpButton, and complex
+  view labels do not render in native menus. Do not reintroduce the custom `Menu`.
+- Add/remove buttons: card-header plus buttons are `.buttonStyle(.bordered)` +
+  `.controlSize(.small)` — plain `.borderless` image buttons measure only 10x10pt,
+  an unusable hit target. `Add step` is borderless (accent automatic), the step
+  remove button is borderless + secondary foreground. `.buttonStyle(.plain)` is for
+  custom row hit areas only, never for actions.
+- History content column is centered: `.frame(maxWidth: 760)` inside
+  `.frame(maxWidth: .infinity)` (Vorssaint's GeneralSettings pattern), verified
+  centered at 1100pt width. Month chevrons are borderless small controls.
+- Settings no longer uses the GeometryReader+readingGutter hack. A grouped `Form`
+  with `.frame(maxWidth: 760).frame(maxWidth: .infinity)` centers cleanly on SDK 26
+  at both 840pt and 1100pt widths — verified visually. `readingWidth`/`readingGutter`
+  are deleted; do not reintroduce manual margin math.
+
+Remaining amendments to the user-approved native rewrite plan: none. All six
+phases are COMPLETE as of 2026-11-27.
+
+Phase 6 verification results (2026-11-27):
+- `swift test` 108/108, corpus 20/20, `./build.sh` both slices minos 14.0 / sdk 27.2,
+  signed Dhikr Development. Note: `Sources/DhikrCore/DhikrStore.swift` carries a
+  pre-existing user-approved additive diff (`dayLogs` read-only enumeration powering
+  History, +51 lines, plus 33 lines of tests) — recognition/session logic untouched.
+- Popover per-tab heights measured live via CGWindowList: Listen 347, Routines 244,
+  Adhkar 472, active guided session 379 — height transitions confirmed across tabs
+  and session states. Glass/arrow visually seamless in dark+light+increase-contrast;
+  no double bezel. Input chevron on right; resume count unclipped; active guided
+  session renders ring/mic-state/pause-end correctly.
+- `lsappinfo` reports Dhikr `type="Foreground"` while the main window is open —
+  the activation-policy mechanism behind cmd-Tab presence is confirmed working.
+- Increase Contrast: verified visually on both main window (History calendar cells
+  gain clear separation, heat days stay legible) and popover (rows crisp, hairlines
+  stronger, glass intact). Adapts automatically through semantic fills + the
+  NSWorkspace-driven popover hairline tokens.
+- GUI QA automation traps (hard-won): the popover is NOT exposed as a normal System
+  Events window (`windows: 0`) — use CGWindowList geometry + coordinate clicks.
+  An inside-the-popover click never closes it; synthetic clicks do dismiss it when
+  they land on a control because the first click only activates the panel. Clicking
+  End in an active session therefore needs a click-verify-reclick loop.
+  `com.apple.universalaccess` is write-protected; System Settings does not expose
+  its checkboxes to AX scripting, but coordinate clicks on the open System Settings
+  window DO work — activate the app first or the first click only focuses the window.
+  Always restore the user's appearance/accessibility settings after a QA pass.
+- Independent master/detail scrolling in Adhkar/Routines was user-confirmed complete
+  before the rewrite phases; visual spot checks remain consistent with that.
+
+The user-approved native window rewrite is fully delivered. Next sensible step is a
+commit strategy conversation: the working tree mixes pre-existing rewrite work with
+the phased changes and remains uncommitted.

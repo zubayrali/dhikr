@@ -76,6 +76,17 @@ public struct DayLog: Codable, Sendable, Equatable {
     }
 }
 
+/// One existing day file, normalized to the local calendar day it represents.
+public struct DayLogEntry: Sendable, Equatable {
+    public let date: Date
+    public let log: DayLog
+
+    public init(date: Date, log: DayLog) {
+        self.date = date
+        self.log = log
+    }
+}
+
 /// JSON-file persistence in ~/Library/Application Support/Dhikr/.
 /// Simple by design — the MVP store. Atomic writes via temp+rename.
 public final class DhikrStore: Sendable {
@@ -130,6 +141,38 @@ public final class DhikrStore: Sendable {
         read(DayLog.self, from: "day-\(Self.dayKey(date)).json") ?? DayLog(totalByDhikr: [:], total: 0)
     }
 
+    /// Read-only enumeration of existing day files inside an inclusive date range.
+    /// Filenames are the index: ISO day keys sort lexicographically, so no database
+    /// or per-day probing is needed. Malformed files are ignored rather than
+    /// treated as empty days — absence and corruption must remain distinguishable.
+    public func dayLogs(in range: ClosedRange<Date>) -> [DayLogEntry] {
+        let startKey = Self.dayKey(range.lowerBound)
+        let endKey = Self.dayKey(range.upperBound)
+        guard startKey <= endKey,
+              let names = try? FileManager.default.contentsOfDirectory(atPath: dir.path)
+        else { return [] }
+
+        return names.compactMap { name -> DayLogEntry? in
+            guard name.hasPrefix("day-"), name.hasSuffix(".json") else { return nil }
+            let key = String(name.dropFirst("day-".count).dropLast(".json".count))
+            guard key.count == 10, key >= startKey, key <= endKey,
+                  let date = Self.date(forDayKey: key),
+                  let log = read(DayLog.self, from: name)
+            else { return nil }
+            return DayLogEntry(date: date, log: log)
+        }
+        .sorted { $0.date < $1.date }
+    }
+
+    /// Existing day files for the calendar month containing `date`.
+    public func dayLogs(monthContaining date: Date) -> [DayLogEntry] {
+        let calendar = Calendar.current
+        guard let interval = calendar.dateInterval(of: .month, for: date),
+              let lastDay = calendar.date(byAdding: .day, value: -1, to: interval.end)
+        else { return [] }
+        return dayLogs(in: interval.start...lastDay)
+    }
+
     /// Consecutive days with total > 0 ending today or yesterday.
     public func streak(referenceDate: Date = Date()) -> Int {
         var count = 0
@@ -151,6 +194,14 @@ public final class DhikrStore: Sendable {
         f.dateFormat = "yyyy-MM-dd"
         f.locale = Locale(identifier: "en_US_POSIX")
         return f.string(from: date)
+    }
+
+    private static func date(forDayKey key: String) -> Date? {
+        let f = DateFormatter()
+        f.dateFormat = "yyyy-MM-dd"
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.isLenient = false
+        return f.date(from: key)
     }
 
     // MARK: - io

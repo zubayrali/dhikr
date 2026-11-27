@@ -94,10 +94,12 @@ final class SessionController: ObservableObject {
     /// Custom dhikr ids are uuid-backed so they are stable across resume and
     /// never collide with builtins. Detection picks them up automatically:
     /// extractor/engine are built from the merged library at session start.
-    func saveCustomDhikr(id: String?, arabic: String, transliteration: String, target: Int) {
+    @discardableResult
+    func saveCustomDhikr(id: String?, arabic: String, transliteration: String, target: Int) -> String {
         var library = store.loadUserLibrary()
+        let resolvedId = id ?? "custom-\(UUID().uuidString.lowercased())"
         let dhikr = Dhikr(
-            id: id ?? "custom-\(UUID().uuidString.lowercased())",
+            id: resolvedId,
             arabic: arabic.trimmingCharacters(in: .whitespacesAndNewlines),
             transliteration: transliteration.trimmingCharacters(in: .whitespacesAndNewlines),
             defaultTarget: target)
@@ -108,6 +110,7 @@ final class SessionController: ObservableObject {
         }
         store.saveUserLibrary(library)
         userLibraryVersion += 1
+        return resolvedId
     }
 
     func deleteCustomDhikr(id: String) {
@@ -117,10 +120,12 @@ final class SessionController: ObservableObject {
         userLibraryVersion += 1
     }
 
-    func saveCustomSet(id: String?, name: String, steps: [SetStep]) {
+    @discardableResult
+    func saveCustomSet(id: String?, name: String, steps: [SetStep]) -> String {
         var library = store.loadUserLibrary()
+        let resolvedId = id ?? "custom-set-\(UUID().uuidString.lowercased())"
         let set = DhikrSet(
-            id: id ?? "custom-set-\(UUID().uuidString.lowercased())",
+            id: resolvedId,
             name: name.trimmingCharacters(in: .whitespacesAndNewlines),
             steps: steps)
         if let id, let idx = library.customSets.firstIndex(where: { $0.id == id }) {
@@ -130,6 +135,7 @@ final class SessionController: ObservableObject {
         }
         store.saveUserLibrary(library)
         userLibraryVersion += 1
+        return resolvedId
     }
 
     func deleteCustomSet(id: String) {

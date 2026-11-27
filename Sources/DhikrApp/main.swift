@@ -16,6 +16,12 @@ MainActor.assumeIsolated {
     let settingsItem = NSMenuItem(title: "Settings…", action: #selector(AppDelegate.showSettings), keyEquivalent: ",")
     appMenu.addItem(settingsItem)
     appMenu.addItem(NSMenuItem.separator())
+    let hideItem = NSMenuItem(title: "Hide Dhikr", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+    appMenu.addItem(hideItem)
+    let hideOthersItem = NSMenuItem(title: "Hide Others", action: #selector(NSApplication.hideOtherApplications(_:)), keyEquivalent: "h")
+    hideOthersItem.keyEquivalentModifierMask = [.command, .option]
+    appMenu.addItem(hideOthersItem)
+    appMenu.addItem(NSMenuItem.separator())
     appMenu.addItem(NSMenuItem(title: "Quit Dhikr", action: #selector(AppDelegate.quitGracefully), keyEquivalent: "q"))
     appMenuItem.submenu = appMenu
 
@@ -32,7 +38,17 @@ MainActor.assumeIsolated {
     editMenu.addItem(NSMenuItem(title: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a"))
     editMenuItem.submenu = editMenu
 
+    let windowMenuItem = NSMenuItem()
+    mainMenu.addItem(windowMenuItem)
+    let windowMenu = NSMenu(title: "Window")
+    windowMenu.addItem(NSMenuItem(title: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m"))
+    windowMenu.addItem(NSMenuItem(title: "Zoom", action: #selector(NSWindow.performZoom(_:)), keyEquivalent: ""))
+    windowMenu.addItem(NSMenuItem.separator())
+    windowMenu.addItem(NSMenuItem(title: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w"))
+    windowMenuItem.submenu = windowMenu
+
     app.mainMenu = mainMenu
+    app.windowsMenu = windowMenu
 
     app.run()
 }

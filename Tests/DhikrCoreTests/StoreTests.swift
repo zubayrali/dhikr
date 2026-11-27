@@ -42,4 +42,37 @@ final class StoreTests: XCTestCase {
         let store = tempStore()
         XCTAssertEqual(store.streak(), 0)
     }
+
+    func testDayLogsInRangeReturnsSortedExistingLogsOnly() {
+        let store = tempStore()
+        let nov2 = day(2026, 11, 2)
+        let nov3 = day(2026, 11, 3)
+        let nov4 = day(2026, 11, 4)
+        let nov10 = day(2026, 11, 10)
+        store.logCounts(["subhanallah": 33], on: nov3)
+        store.logCounts(["salawat": 10], on: nov4)
+        store.logCounts(["istighfar": 100], on: nov10)
+
+        let entries = store.dayLogs(in: nov2...nov4)
+
+        XCTAssertEqual(entries.map { DhikrStore.dayKey($0.date) }, ["2026-11-03", "2026-11-04"])
+        XCTAssertEqual(entries.first?.log.totalByDhikr["subhanallah"], 33)
+        XCTAssertEqual(entries.last?.log.totalByDhikr["salawat"], 10)
+    }
+
+    func testDayLogsMonthContainingReturnsOnlyThatMonth() {
+        let store = tempStore()
+        store.logCounts(["subhanallah": 33], on: day(2026, 10, 31))
+        store.logCounts(["salawat": 10], on: day(2026, 11, 1))
+        store.logCounts(["istighfar": 100], on: day(2026, 11, 30))
+        store.logCounts(["tahlil": 20], on: day(2026, 12, 1))
+
+        let entries = store.dayLogs(monthContaining: day(2026, 11, 15))
+
+        XCTAssertEqual(entries.map { DhikrStore.dayKey($0.date) }, ["2026-11-01", "2026-11-30"])
+    }
+
+    private func day(_ year: Int, _ month: Int, _ day: Int) -> Date {
+        Calendar.current.date(from: DateComponents(year: year, month: month, day: day))!
+    }
 }

@@ -6,9 +6,11 @@ import DhikrCore
     private var statusItem: NSStatusItem!
     private let ambient = AmbientPanel()
     let controller = SessionController()
+    private var mainWindow: MainWindowController!
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         terminateSiblingInstances()
+        mainWindow = MainWindowController(sessionController: controller)
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         if let button = statusItem.button {
             button.title = "ٱللَّٰه"
@@ -23,6 +25,9 @@ import DhikrCore
             self?.statusItem.button?.title = count > 0 ? "ٱللَّٰه \(count)" : "ٱللَّٰه"
         }
         ambient.onSpace = { [controller] in controller.tap() }
+        ambient.shouldHandleSpace = { [controller] in
+            controller.engine != nil || controller.freeform != nil
+        }
         controller.onSessionStarted = { [weak self] in
             // voice sessions only: tap-mode users need the panel open to tap.
             // give the session view a beat to materialize, then fade away —
@@ -71,19 +76,46 @@ import DhikrCore
         if NSApp.currentEvent?.type == .rightMouseUp {
             showMenu()
         } else {
-            ambient.toggle(below: statusItem, content: SessionPanelView(controller: controller))
+            ambient.toggle(below: statusItem) { anchorScreen in
+                SessionPanelView(controller: controller, anchorScreen: anchorScreen)
+            }
         }
     }
 
     private func showMenu() {
         let menu = NSMenu()
-        let quit = NSMenuItem(title: "Quit Dhikr", action: #selector(quit), keyEquivalent: "q")
-        quit.target = self
-        menu.addItem(quit)
+        addMenuItem(menu, title: "Open Dhikr", action: #selector(openMainWindowMenu))
+        menu.addItem(.separator())
+        addMenuItem(menu, title: "History", action: #selector(openHistoryMenu))
+        addMenuItem(menu, title: "Routines", action: #selector(openRoutinesMenu))
+        addMenuItem(menu, title: "Adhkar", action: #selector(openAdhkarMenu))
+        addMenuItem(menu, title: "Settings…", action: #selector(showSettings))
+        menu.addItem(.separator())
+        addMenuItem(menu, title: "Quit Dhikr", action: #selector(quit), keyEquivalent: "q")
         // popUp anchored inside the button — reliable unlike the menu/performClick/nil dance
         if let button = statusItem.button {
             menu.popUp(positioning: nil, at: NSPoint(x: 0, y: button.bounds.height + 6), in: button)
         }
+    }
+
+    private func addMenuItem(_ menu: NSMenu, title: String, action: Selector, keyEquivalent: String = "") {
+        let item = NSMenuItem(title: title, action: action, keyEquivalent: keyEquivalent)
+        item.target = self
+        menu.addItem(item)
+    }
+
+    @objc private func openMainWindowMenu() { openMainWindow() }
+    @objc private func openHistoryMenu() { openMainWindow(section: .history) }
+    @objc private func openRoutinesMenu() { openMainWindow(section: .routines) }
+    @objc private func openAdhkarMenu() { openMainWindow(section: .adhkar) }
+
+    func openMainWindow(section: MainWindowSection? = nil) {
+        ambient.close()
+        mainWindow.show(section: section)
+    }
+
+    func closePopover() {
+        ambient.close()
     }
 
     /// catch-all: ANY graceful termination path (AppleEvent quit, system shutdown,
@@ -99,6 +131,10 @@ import DhikrCore
         quitGracefully()
     }
 
+    @objc func showSettings() {
+        openMainWindow(section: .settings)
+    }
+
     /// Deterministic quit, orchestrated here because the status item lives here.
     /// 1. remove the menu bar icon FIRST — instant feedback, and no ghost icon:
     ///    macOS frequently fails to clean up status items when a process dies,
@@ -106,10 +142,6 @@ import DhikrCore
     /// 2. stop capture off the terminate path so AVFoundation teardown can't
     ///    deadlock AppKit termination
     /// 3. graceful terminate + hard exit fallback — death within ~2s regardless
-    @objc func showSettings() {
-        SettingsWindowController.shared.show()
-    }
-
     @objc func quitGracefully() {
         if let statusItem {
             NSStatusBar.system.removeStatusItem(statusItem)
