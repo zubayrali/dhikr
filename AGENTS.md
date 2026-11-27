@@ -271,6 +271,14 @@ Validation closed (2026-11-26):
   worst-case 400-char segment in release — invisible at segment-close cadence.
   Reopen only if users perceive UI jank, which would be a different investigation.
 
+Overlap hysteresis correction (user-hit 2026-11-27): "consecutive clean
+bare-prefix evidence" means consecutive with no intervening full-extension rep.
+A full extension rep resets the bare-prefix streak and reabsorbs uncommitted
+atomic-prefix pending reps into the extension. Without this, sparse Nawah
+tail-drops accumulate across full reps and bias overlapping custom phrases
+toward their builtin prefix (`الحمد لله وشكر لله` vs `الحمد لله`). Regression
+tests pin the interleaved bare/full ordering and that exact saved custom phrase.
+
 Auto-end preference (user-shaped, in Settings): free-form sessions may end after
 N minutes without DETECTED DHIKR — not silence, since real environments never go
 quiet. Clock refreshes on any decode interval; the 14s segment cap structurally
@@ -320,8 +328,9 @@ Hard-won Phase 3 correctness rules (do not regress):
   are structural, not threshold tuning.
 
 Measured Phase 5 evidence (2026-11-27):
-- Final `swift test`: 155/155 passing. Phase 4 added eight persistence and
-  restore/rehydrate tests over the Phase 3 baseline of 147.
+- Final `swift test`: 158/158 passing. Phase 4 added eight persistence and
+  restore/rehydrate tests over the Phase 3 baseline of 147; three later tests
+  pin the overlapping custom-prefix hysteresis regression.
 - Final `./eval/harness/build.sh && ./eval/harness/run-corpus.sh`: 30/30 with
   `PIPELINE_OPENSET=1` and 30/30 with `PIPELINE_OPENSET=0`. Latency regression
   stayed median 0.77s, p90/max 1.11s, 10/10 measured.

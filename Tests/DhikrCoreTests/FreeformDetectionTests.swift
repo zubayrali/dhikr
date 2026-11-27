@@ -200,6 +200,75 @@ final class FreeformDetectionTests: XCTestCase {
         XCTAssertEqual(engine.blocks.first?.count, 3, "absorbed into the extension block")
     }
 
+    /// A bare-prefix streak means consecutive bare evidence. A genuine full
+    /// extension rep interleaved between blurred bares proves the user is still
+    /// on the extension and must reset that streak; otherwise sparse tail-drops
+    /// accumulate into a false atomic switch.
+    func testInterleavedExtensionRepResetsBarePrefixStreak() {
+        let adhkar = makeLibrary()
+        let engine = FreeformSessionEngine(adhkar: adhkar)
+        ingest(engine, text: "سبحان الله وبحمده سبحان الله وبحمده", adhkar: adhkar, time: 0)
+        XCTAssertEqual(engine.blocks.first?.dhikrId, "subhanallah-wabihamdih")
+        XCTAssertEqual(engine.blocks.first?.count, 2)
+
+        ingest(engine, text: "سبحان الله", adhkar: adhkar, time: 5)
+        XCTAssertEqual(engine.blocks.first?.count, 3)
+        ingest(engine, text: "سبحان الله وبحمده", adhkar: adhkar, time: 7)
+        XCTAssertEqual(engine.blocks.first?.count, 4)
+        ingest(engine, text: "سبحان الله", adhkar: adhkar, time: 9)
+
+        XCTAssertEqual(engine.blocks.count, 1, "interleaved extension evidence must prevent an atomic block")
+        XCTAssertEqual(engine.blocks.first?.count, 5, "the second bare rep is fresh streak evidence, not a continuation")
+    }
+
+    /// The streak reset must also discard uncommitted atomic-prefix pending
+    /// evidence. Otherwise a bare,bare,full sequence leaves one stale atomic
+    /// rep in pending even though the trailing full extension proves the user
+    /// never switched, and the next blurred bares open an atomic block too early.
+    func testInterleavedExtensionRepClearsAtomicPendingEvidence() {
+        let adhkar = makeLibrary()
+        let engine = FreeformSessionEngine(adhkar: adhkar)
+        ingest(engine, text: "سبحان الله وبحمده سبحان الله وبحمده", adhkar: adhkar, time: 0)
+        XCTAssertEqual(engine.blocks.first?.count, 2)
+
+        ingest(engine, text: "سبحان الله سبحان الله سبحان الله وبحمده", adhkar: adhkar, time: 5)
+        XCTAssertEqual(engine.blocks.count, 1)
+        XCTAssertEqual(engine.blocks.first?.count, 5, "the ambiguous bare rep must be reabsorbed once extension evidence arrives")
+
+        ingest(engine, text: "سبحان الله", adhkar: adhkar, time: 7)
+        XCTAssertEqual(engine.blocks.first?.count, 6)
+        ingest(engine, text: "سبحان الله", adhkar: adhkar, time: 9)
+
+        XCTAssertEqual(engine.blocks.count, 1, "stale pre-extension pending evidence must not accelerate an atomic switch")
+        XCTAssertEqual(engine.blocks.first?.count, 6)
+    }
+
+    /// Regression for a saved custom discovery overlapping a builtin: exact
+    /// `الحمد لله وشكر لله` recitation can intermittently decode as only its
+    /// builtin `الحمد لله` prefix when Nawah drops/blurs the tail. So long as
+    /// full extension reps keep appearing, those bare decodes are blur evidence
+    /// for the custom block, not repetitions of the builtin.
+    func testSavedCustomExtensionKeepsInterleavedBarePrefixBlur() {
+        let atomic = Dhikr(id: "alhamdulillah", arabic: "الحمد لله", transliteration: "", defaultTarget: 33)
+        let custom = Dhikr(id: "custom-shukr", arabic: "الحمد لله وشكر لله", transliteration: "", defaultTarget: 100, origin: .discovered)
+        let pipeline = FreeformDetectionPipeline(libraryAdhkar: [atomic, custom])
+        let full = "الحمد لله وشكر لله"
+        let bare = "الحمد لله"
+
+        _ = pipeline.ingestFinal(text: [full, full].joined(separator: " "), at: 0)
+        XCTAssertEqual(pipeline.engine.activeBlock?.dhikrId, custom.id)
+        XCTAssertEqual(pipeline.engine.activeBlock?.count, 2)
+
+        _ = pipeline.ingestFinal(text: bare, at: 1)
+        _ = pipeline.ingestFinal(text: full, at: 2)
+        _ = pipeline.ingestFinal(text: bare, at: 3)
+
+        XCTAssertEqual(pipeline.engine.blocks.count, 1, "interleaved full reps must prevent a false atomic block")
+        XCTAssertEqual(pipeline.engine.blocks.first?.dhikrId, custom.id)
+        XCTAssertEqual(pipeline.engine.blocks.first?.count, 5)
+        XCTAssertNil(pipeline.engine.totalsByDhikr[atomic.id])
+    }
+
     /// Hysteresis fall-through: consecutive CLEAN bare reps defeat absorption and
     /// the atomic dhikr eventually opens its own block (spec: genuine prefix-ward
     /// switches are rare but must terminate absorption).

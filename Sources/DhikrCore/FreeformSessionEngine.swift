@@ -151,6 +151,13 @@ public final class FreeformSessionEngine {
         if let activeId = activeBlockId,
            let idx = blocks.firstIndex(where: { $0.id == activeId }),
            blocks[idx].dhikrId == m.dhikrId {
+            let activeDhikrId = blocks[idx].dhikrId
+            bareStreaks[activeDhikrId] = 0
+            if let p = pending,
+               prefixMap[activeDhikrId]?.contains(p.dhikrId) == true {
+                for _ in 0..<p.count { increment(activeId) }
+                pending = nil
+            }
             increment(activeId)
             return
         }
