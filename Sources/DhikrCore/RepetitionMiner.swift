@@ -1,0 +1,536 @@
+import Foundation
+
+public struct DiscoveredPattern: Equatable, Sendable {
+    public let id: String
+    public let arabic: String
+    public let compact: String
+    public let occurrences: [Range<Int>]
+    public let consumedUpTo: Int
+    public let averageSimilarity: Double
+
+    public init(id: String, arabic: String, compact: String, occurrences: [Range<Int>], consumedUpTo: Int, averageSimilarity: Double) {
+        self.id = id
+        self.arabic = arabic
+        self.compact = compact
+        self.occurrences = occurrences
+        self.consumedUpTo = consumedUpTo
+        self.averageSimilarity = averageSimilarity
+    }
+}
+
+/// Pure open-set repetition miner. It discovers structure in the rolling residual
+/// transcript without consulting ASR, audio, persistence, or UI state.
+public enum RepetitionMiner {
+
+    public struct Config: Equatable, Sendable {
+        public var minCompactLength: Int
+        public var maxCompactLength: Int
+        public var maxWordsPerTemplate: Int
+        public var shortPhraseThreshold: Int
+        public var minRepsShort: Int
+        public var minRepsLong: Int
+        public var discoveryBaseSimilarity: Double
+        public var maxInterRepGapRatio: Double
+        public var maxInterRepTimeGap: TimeInterval
+        public var minDistinctCharacters: Int
+        public var minSpanCoverage: Double
+
+        public init(
+            minCompactLength: Int = 8,
+            maxCompactLength: Int = 80,
+            maxWordsPerTemplate: Int = 12,
+            shortPhraseThreshold: Int = 24,
+            minRepsShort: Int = 3,
+            minRepsLong: Int = 2,
+            discoveryBaseSimilarity: Double = 0.80,
+            maxInterRepGapRatio: Double = 0.50,
+            maxInterRepTimeGap: TimeInterval = 6.0,
+            minDistinctCharacters: Int = 4,
+            minSpanCoverage: Double = 0.65
+        ) {
+            self.minCompactLength = minCompactLength
+            self.maxCompactLength = maxCompactLength
+            self.maxWordsPerTemplate = maxWordsPerTemplate
+            self.shortPhraseThreshold = shortPhraseThreshold
+            self.minRepsShort = minRepsShort
+            self.minRepsLong = minRepsLong
+            self.discoveryBaseSimilarity = discoveryBaseSimilarity
+            self.maxInterRepGapRatio = maxInterRepGapRatio
+            self.maxInterRepTimeGap = maxInterRepTimeGap
+            self.minDistinctCharacters = minDistinctCharacters
+            self.minSpanCoverage = minSpanCoverage
+        }
+
+        public static let `default` = Config()
+    }
+
+    private struct Occurrence: Equatable, Sendable {
+        var range: Range<Int>
+        var dist: Int
+        var sim: Double
+    }
+
+    private struct CandidatePattern {
+        var template: [UInt16]
+        var occurrences: [Occurrence]
+        var averageSimilarity: Double
+        var totalMatchedChars: Int
+        var spanCoverage: Double
+        var runStart: Int
+        var runEnd: Int
+
+        var length: Int { template.count }
+    }
+
+    public static func mine(
+        buffer: RollingTranscriptBuffer,
+        knownCompactForms: [String],
+        config: Config = .default
+    ) -> DiscoveredPattern? {
+        guard !buffer.isEmpty, buffer.words.count > 0 else { return nil }
+        let scalars = buffer.scalars
+        guard scalars.count >= config.minCompactLength else { return nil }
+
+        let bigramFrequency = makeBigramFrequency(scalars)
+        var seenTemplates = Set<[UInt16]>()
+        var survivors: [CandidatePattern] = []
+        let wordStarts = Set(buffer.words.map(\.compactStart))
+
+        for wordIndex in buffer.words.indices {
+            let maxSpan = min(config.maxWordsPerTemplate, buffer.words.count - wordIndex)
+            guard maxSpan > 0 else { continue }
+            for spanWords in 1...maxSpan {
+                let start = buffer.words[wordIndex].compactStart
+                let end = buffer.words[wordIndex + spanWords - 1].compactEnd
+                let length = end - start
+                guard length >= config.minCompactLength, length <= config.maxCompactLength else { continue }
+                guard end <= scalars.count else { continue }
+                let template = Array(scalars[start..<end])
+                guard seenTemplates.insert(template).inserted else { continue }
+                guard Set(template).count >= config.minDistinctCharacters else { continue }
+
+                let requiredK = length < config.shortPhraseThreshold ? config.minRepsShort : config.minRepsLong
+                guard openingBigramCount(template: template, frequency: bigramFrequency) >= requiredK else { continue }
+                guard !isKnownTemplate(template, knownCompactForms: knownCompactForms, config: config) else { continue }
+
+                let budget = DhikrMatcher.maxDistance(
+                    forTargetLength: template.count,
+                    baseSimilarity: config.discoveryBaseSimilarity
+                )
+                // Occurrence starts are word-anchored just like templates. Compact
+                // text has no spaces, so allowing a cyclic long phrase to restart in
+                // the middle of a word creates phantom adjacency across forced caps
+                // and distant refrains. Forced-cap partial words are already tokens
+                // in the buffer, so legitimate split repetitions remain eligible.
+                let matches = fuzzyOccurrences(template: template, in: scalars, budget: budget, validStarts: wordStarts)
+                if let run = bestRhythmicRun(
+                    matches: matches,
+                    templateLength: template.count,
+                    buffer: buffer,
+                    requiredK: requiredK,
+                    config: config
+                ) {
+                    let totalMatchedChars = run.reduce(0) { $0 + ($1.range.upperBound - $1.range.lowerBound) }
+                    let span = run.last!.range.upperBound - run.first!.range.lowerBound
+                    let spanCoverage = span > 0 ? Double(totalMatchedChars) / Double(span) : 0
+                    if spanCoverage >= config.minSpanCoverage {
+                        let averageSimilarity = run.reduce(0.0) { $0 + $1.sim } / Double(run.count)
+                        survivors.append(CandidatePattern(
+                            template: template,
+                            occurrences: run,
+                            averageSimilarity: averageSimilarity,
+                            totalMatchedChars: totalMatchedChars,
+                            spanCoverage: spanCoverage,
+                            runStart: run.first!.range.lowerBound,
+                            runEnd: run.last!.range.upperBound
+                        ))
+                    }
+                }
+            }
+        }
+
+        guard !survivors.isEmpty else { return nil }
+        let nonHarmonic = removeHarmonics(survivors, config: config)
+        guard let winner = selectWinner(nonHarmonic) else { return nil }
+        return makeDiscoveredPattern(from: winner, buffer: buffer)
+    }
+
+
+    private static func firstIndex(of needle: [UInt16], in haystack: [UInt16]) -> Int? {
+        guard !needle.isEmpty, needle.count <= haystack.count else { return nil }
+        for offset in 0...(haystack.count - needle.count) {
+            if Array(haystack[offset..<(offset + needle.count)]) == needle { return offset }
+        }
+        return nil
+    }
+
+    private static func makeBigramFrequency(_ scalars: [UInt16]) -> [UInt32: Int] {
+        guard scalars.count > 1 else { return [:] }
+        var frequency: [UInt32: Int] = [:]
+        for index in 0..<(scalars.count - 1) {
+            let key = UInt32(scalars[index]) << 16 | UInt32(scalars[index + 1])
+            frequency[key, default: 0] += 1
+        }
+        return frequency
+    }
+
+    private static func openingBigramCount(template: [UInt16], frequency: [UInt32: Int]) -> Int {
+        guard template.count >= 2 else { return 0 }
+        let c0 = template[0]
+        let c1 = template[1]
+        var count = 0
+        for (key, frequencyCount) in frequency {
+            let k0 = UInt16(truncatingIfNeeded: key >> 16)
+            let k1 = UInt16(truncatingIfNeeded: key & 0xFFFF)
+            let mismatches = (k0 == c0 ? 0 : 1) + (k1 == c1 ? 0 : 1)
+            if mismatches <= 1 { count += frequencyCount }
+        }
+        return count
+    }
+
+    private static func fuzzyOccurrences(template: [UInt16], in text: [UInt16], budget: Int, validStarts: Set<Int>? = nil) -> [Occurrence] {
+        let n = text.count
+        let m = template.count
+        guard m > 0, n >= max(1, m - budget) else { return [] }
+
+        let cols = m + 1
+        var scratch = [Int](repeating: 0, count: 2 * cols)
+        var results: [Occurrence] = []
+        var position = 0
+        while position < n {
+            let remaining = n - position
+            if remaining < m - budget { break }
+            let windowLen = min(remaining, m + budget + 1)
+            if let (dist, consumed) = CandidateExtractor.alignAtStart(
+                text: text,
+                textStart: position,
+                windowLen: windowLen,
+                needle: template,
+                budget: budget,
+                scratch: &scratch,
+                cols: cols
+            ), dist <= budget, abs(consumed - m) <= 1 {
+                if validStarts?.contains(position) ?? true {
+                    let end = position + consumed
+                    results.append(Occurrence(
+                        range: position..<end,
+                        dist: dist,
+                        sim: 1.0 - Double(dist) / Double(m)
+                    ))
+                    position += max(consumed, 1)
+                } else {
+                    // A non-boundary fuzzy hit must not consume and hide a real
+                    // occurrence that starts one scalar later on a word boundary.
+                    position += 1
+                }
+            } else {
+                position += 1
+            }
+        }
+        return results
+    }
+
+    private static func bestRhythmicRun(
+        matches: [Occurrence],
+        templateLength: Int,
+        buffer: RollingTranscriptBuffer,
+        requiredK: Int,
+        config: Config
+    ) -> [Occurrence]? {
+        guard !matches.isEmpty else { return nil }
+        let maxCharGap = max(4, Int(Double(templateLength) * config.maxInterRepGapRatio))
+        var best: [Occurrence]?
+        var current: [Occurrence] = []
+
+        func consider(_ run: [Occurrence]) {
+            guard run.count >= requiredK else { return }
+            let matched = run.reduce(0) { $0 + ($1.range.upperBound - $1.range.lowerBound) }
+            let span = run.last!.range.upperBound - run.first!.range.lowerBound
+            guard span > 0, Double(matched) / Double(span) >= config.minSpanCoverage else { return }
+            guard let existing = best else {
+                best = run
+                return
+            }
+            let existingMatched = existing.reduce(0) { $0 + ($1.range.upperBound - $1.range.lowerBound) }
+            if run.count != existing.count {
+                if run.count > existing.count { best = run }
+            } else if matched != existingMatched {
+                if matched > existingMatched { best = run }
+            } else if run.first!.range.lowerBound < existing.first!.range.lowerBound {
+                best = run
+            }
+        }
+
+        for match in matches {
+            if let previous = current.last {
+                let charGap = match.range.lowerBound - previous.range.upperBound
+                let timeGap: TimeInterval
+                // Compare occurrence starts rather than the previous end. A fuzzy
+                // boundary match may itself spill into the next segment; using its
+                // end timestamp would then make a >6s distant refrain look adjacent.
+                if let nextTime = buffer.time(at: match.range.lowerBound),
+                   let previousTime = buffer.time(at: previous.range.lowerBound) {
+                    timeGap = nextTime - previousTime
+                } else {
+                    timeGap = .infinity
+                }
+                if charGap <= maxCharGap && timeGap <= config.maxInterRepTimeGap {
+                    current.append(match)
+                } else {
+                    consider(current)
+                    current = [match]
+                }
+            } else {
+                current = [match]
+            }
+        }
+        consider(current)
+        return best
+    }
+
+    private static func isKnownTemplate(_ template: [UInt16], knownCompactForms: [String], config: Config) -> Bool {
+        let templateCount = template.count
+        for rawForm in knownCompactForms {
+            let form = ArabicNormalize.compact(rawForm)
+            let formScalars = Array(form.utf16)
+            guard !formScalars.isEmpty else { continue }
+            let ratio = Double(templateCount) / Double(formScalars.count)
+            let budget = DhikrMatcher.maxDistance(forTargetLength: max(templateCount, formScalars.count))
+
+            // Forced caps can restart discovery in the middle of a repeated long
+            // unit. The resulting candidates are substantial cyclic fragments of
+            // the original needle, not independent dhikrs. Containment is only
+            // directional here: a longer super-phrase containing a library prefix
+            // must remain discoverable.
+            let containmentBudget = DhikrMatcher.maxDistance(
+                forTargetLength: templateCount,
+                baseSimilarity: config.discoveryBaseSimilarity
+            )
+            if templateCount < formScalars.count, ratio >= 0.60,
+               substringEditDistance(template, in: formScalars + formScalars) <= containmentBudget {
+                return true
+            }
+            guard (0.75...1.33).contains(ratio) else { continue }
+            if editDistance(template, formScalars) <= budget { return true }
+            if templateCount == formScalars.count,
+               firstIndex(of: template, in: formScalars + formScalars) != nil {
+                return true
+            }
+            if substringEditDistance(template, in: formScalars + formScalars) <= containmentBudget {
+                return true
+            }
+        }
+        return false
+    }
+
+    private static func removeHarmonics(_ survivors: [CandidatePattern], config: Config) -> [CandidatePattern] {
+        let ordered = survivors.sorted {
+            if $0.length != $1.length { return $0.length < $1.length }
+            if $0.runStart != $1.runStart { return $0.runStart < $1.runStart }
+            return String(decoding: $0.template, as: UTF16.self) < String(decoding: $1.template, as: UTF16.self)
+        }
+        var accepted: [CandidatePattern] = []
+        for candidate in ordered {
+            var harmonic = false
+            for shorter in accepted where shorter.length < candidate.length {
+                if isHarmonic(candidate, of: shorter, config: config) {
+                    harmonic = true
+                    break
+                }
+            }
+            if !harmonic { accepted.append(candidate) }
+        }
+        return accepted
+    }
+
+    private static func isHarmonic(_ candidate: CandidatePattern, of shorter: CandidatePattern, config: Config) -> Bool {
+        let budget = DhikrMatcher.maxDistance(
+            forTargetLength: shorter.length,
+            baseSimilarity: config.discoveryBaseSimilarity
+        )
+        let inner = fuzzyOccurrences(template: shorter.template, in: candidate.template, budget: budget)
+        guard inner.count >= 2 else { return false }
+
+        let maxGap = max(4, Int(Double(shorter.length) * config.maxInterRepGapRatio))
+        var hasAdjacentPair = false
+        for index in 1..<inner.count {
+            if inner[index].range.lowerBound - inner[index - 1].range.upperBound <= maxGap {
+                hasAdjacentPair = true
+                break
+            }
+        }
+        guard hasAdjacentPair else { return false }
+
+        let innerMatched = inner.reduce(0) { $0 + ($1.range.upperBound - $1.range.lowerBound) }
+        guard Double(innerMatched) / Double(candidate.length) >= 0.80 else { return false }
+
+        let candidateSpan = candidate.runStart..<candidate.runEnd
+        var overlapChars = 0
+        for occurrence in shorter.occurrences {
+            let lower = max(occurrence.range.lowerBound, candidateSpan.lowerBound)
+            let upper = min(occurrence.range.upperBound, candidateSpan.upperBound)
+            if upper > lower { overlapChars += upper - lower }
+        }
+        let spanLength = candidateSpan.upperBound - candidateSpan.lowerBound
+        return spanLength > 0 && Double(overlapChars) / Double(spanLength) >= 0.80
+    }
+
+    private static func selectWinner(_ candidates: [CandidatePattern]) -> CandidatePattern? {
+        var winner: CandidatePattern?
+        for candidate in candidates {
+            guard let existing = winner else {
+                winner = candidate
+                continue
+            }
+            let score = Double(candidate.totalMatchedChars) * candidate.averageSimilarity
+            let existingScore = Double(existing.totalMatchedChars) * existing.averageSimilarity
+            if abs(score - existingScore) > 1e-9 {
+                if score > existingScore { winner = candidate }
+            } else if candidate.occurrences.count != existing.occurrences.count {
+                if candidate.occurrences.count > existing.occurrences.count { winner = candidate }
+            } else if candidate.length != existing.length {
+                if candidate.length < existing.length { winner = candidate }
+            } else if candidate.runStart < existing.runStart {
+                winner = candidate
+            }
+        }
+        return winner
+    }
+
+    private static func makeDiscoveredPattern(from winner: CandidatePattern, buffer: RollingTranscriptBuffer) -> DiscoveredPattern? {
+        struct LabelCandidate {
+            var range: Range<Int>
+            var spaced: String
+            var compact: String
+            var compactScalars: [UInt16]
+            var boundaryScore: Int
+        }
+
+        var labels: [LabelCandidate] = []
+        labels.reserveCapacity(winner.occurrences.count)
+        for occurrence in winner.occurrences {
+            let range = occurrence.range
+            let spaced = buffer.displayText(compactRange: range)
+            guard !spaced.isEmpty else { continue }
+            let compact = ArabicNormalize.compact(spaced)
+            let compactScalars = Array(compact.utf16)
+            guard !compactScalars.isEmpty else { continue }
+            var boundaryScore = 0
+            if buffer.words.contains(where: { $0.compactStart == range.lowerBound }) { boundaryScore += 1 }
+            if buffer.words.contains(where: { $0.compactEnd == range.upperBound }) { boundaryScore += 1 }
+            labels.append(LabelCandidate(
+                range: range,
+                spaced: spaced,
+                compact: compact,
+                compactScalars: compactScalars,
+                boundaryScore: boundaryScore
+            ))
+        }
+        guard !labels.isEmpty else { return nil }
+
+        let sortedLengths = labels.map { $0.compactScalars.count }.sorted()
+        let medianLength: Double = if sortedLengths.count % 2 == 1 {
+            Double(sortedLengths[sortedLengths.count / 2])
+        } else {
+            Double(sortedLengths[sortedLengths.count / 2 - 1] + sortedLengths[sortedLengths.count / 2]) / 2.0
+        }
+
+        var medoidIndex = 0
+        var medoidDistanceSum = Int.max
+        for i in labels.indices {
+            var sum = 0
+            for j in labels.indices where j != i {
+                sum += editDistance(labels[i].compactScalars, labels[j].compactScalars)
+            }
+            let replace: Bool
+            if sum != medoidDistanceSum {
+                replace = sum < medoidDistanceSum
+            } else {
+                let current = labels[i]
+                let best = labels[medoidIndex]
+                let currentLengthDelta = abs(Double(current.compactScalars.count) - medianLength)
+                let bestLengthDelta = abs(Double(best.compactScalars.count) - medianLength)
+                if abs(currentLengthDelta - bestLengthDelta) > 1e-9 {
+                    replace = currentLengthDelta < bestLengthDelta
+                } else if current.boundaryScore != best.boundaryScore {
+                    replace = current.boundaryScore > best.boundaryScore
+                } else {
+                    replace = current.range.lowerBound > best.range.lowerBound
+                }
+            }
+            if replace {
+                medoidIndex = i
+                medoidDistanceSum = sum
+            }
+        }
+
+        let medoid = labels[medoidIndex]
+        let occurrences = winner.occurrences.map(\.range)
+        guard let consumedUpTo = occurrences.last?.upperBound else { return nil }
+        return DiscoveredPattern(
+            id: "discovered-\(fnv1a32Hex(medoid.compact))",
+            arabic: medoid.spaced,
+            compact: medoid.compact,
+            occurrences: occurrences,
+            consumedUpTo: consumedUpTo,
+            averageSimilarity: winner.averageSimilarity
+        )
+    }
+
+    /// Edit distance from `needle` to the best matching substring of `haystack`.
+    /// Used on a doubled known form so cyclic rotations created by forced-cap
+    /// boundaries are recognized as the same repeated unit even when ASR blur
+    /// changes the observed length by one or two characters.
+    private static func substringEditDistance(_ needle: [UInt16], in haystack: [UInt16]) -> Int {
+        guard !needle.isEmpty else { return 0 }
+        guard !haystack.isEmpty else { return needle.count }
+        let width = needle.count + 1
+        var previous = Array(0...needle.count)
+        var current = [Int](repeating: 0, count: width)
+        var best = needle.count
+        for i in 1...haystack.count {
+            current[0] = 0
+            for j in 1...needle.count {
+                let cost = haystack[i - 1] == needle[j - 1] ? 0 : 1
+                current[j] = min(
+                    previous[j] + 1,
+                    current[j - 1] + 1,
+                    previous[j - 1] + cost
+                )
+            }
+            best = min(best, current[needle.count])
+            swap(&previous, &current)
+        }
+        return best
+    }
+
+    private static func editDistance(_ lhs: [UInt16], _ rhs: [UInt16]) -> Int {
+        if lhs == rhs { return 0 }
+        if lhs.isEmpty { return rhs.count }
+        if rhs.isEmpty { return lhs.count }
+        var previous = Array(0...rhs.count)
+        var current = [Int](repeating: 0, count: rhs.count + 1)
+        for i in 1...lhs.count {
+            current[0] = i
+            for j in 1...rhs.count {
+                let cost = lhs[i - 1] == rhs[j - 1] ? 0 : 1
+                current[j] = min(
+                    previous[j] + 1,
+                    current[j - 1] + 1,
+                    previous[j - 1] + cost
+                )
+            }
+            swap(&previous, &current)
+        }
+        return previous[rhs.count]
+    }
+
+    private static func fnv1a32Hex(_ string: String) -> String {
+        var hash: UInt32 = 0x811c9dc5
+        for byte in string.utf8 {
+            hash ^= UInt32(byte)
+            hash = hash &* 0x01000193
+        }
+        return String(format: "%08x", hash)
+    }
+}

@@ -53,7 +53,7 @@ public final class FreeformSessionEngine {
     public var onMilestone: ((String, Int) -> Void)?
 
     /// extension dhikrId → set of atomic dhikrIds whose forms prefix it
-    private let atomicPrefixes: [String: Set<String>]
+    private var atomicPrefixes: [String: Set<String>]
 
     private struct Pending {
         var dhikrId: String
@@ -219,6 +219,39 @@ public final class FreeformSessionEngine {
                 milestonesFired[dhikrId] = fired
                 onMilestone?(dhikrId, threshold)
             }
+        }
+    }
+
+    /// Open a session-local discovered block atomically at its already-confirmed
+    /// repetition count. This deliberately shares the exact committed-block path
+    /// used by closed-set openings so totals and milestone memory stay identical.
+    public func openDiscoveredBlock(dhikrId: String, initialCount: Int) {
+        openBlock(dhikrId: dhikrId, initialCount: initialCount)
+    }
+
+    /// Discard uncommitted cold-start evidence. Used when a discovery explains
+    /// text that a library needle had only tentatively matched.
+    public func clearPending() {
+        pending = nil
+    }
+
+    /// Refresh prefix-derived hysteresis after session-local needles join the
+    /// detector mid-session. This keeps the absorption rule data-derived rather
+    /// than freezing it to whatever library existed at session start.
+    public func updatePrefixRelations(adhkar: [Dhikr]) {
+        atomicPrefixes = FreeformSessionEngine.atomicPrefixes(adhkar: adhkar)
+    }
+
+    /// Retarget all committed blocks from an ephemeral discovery id to the id of
+    /// the saved library dhikr. Milestone memory moves with them as a union so
+    /// already-published crossings can never duplicate after promotion.
+    public func migrateBlock(from oldId: String, to newId: String) {
+        guard oldId != newId else { return }
+        for index in blocks.indices where blocks[index].dhikrId == oldId {
+            blocks[index] = Block(id: blocks[index].id, dhikrId: newId, count: blocks[index].count)
+        }
+        if let oldFired = milestonesFired.removeValue(forKey: oldId) {
+            milestonesFired[newId, default: []].formUnion(oldFired)
         }
     }
 
