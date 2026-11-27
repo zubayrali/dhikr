@@ -74,6 +74,61 @@ func loadRepetitionEndTimes(_ path: String) throws -> [Double] {
     return (obj?["repetitionEndTimes"] as? [NSNumber])?.map(\.doubleValue) ?? []
 }
 
+struct FreeformEvalRuntime {
+    struct Discovery: Equatable {
+        let id: String
+        let count: Int
+        let arabic: String
+    }
+
+    typealias Miner = (_ text: String, _ time: TimeInterval) -> Discovery?
+
+    let openSetEnabled: Bool
+    let engine: FreeformSessionEngine
+    private let extractor: CandidateExtractor
+    private let relations: [SuffixVerifier.PrefixRelation]
+    private let miner: Miner?
+    private(set) var discoveries: [Discovery] = []
+
+    init(adhkar: [Dhikr], openSetEnabled: Bool, miner: Miner? = nil) {
+        self.openSetEnabled = openSetEnabled
+        self.engine = FreeformSessionEngine(adhkar: adhkar)
+        self.extractor = CandidateExtractor(adhkar: adhkar)
+        self.relations = SuffixVerifier.relations(adhkar: adhkar)
+        self.miner = miner
+    }
+
+    mutating func ingestFinal(text: String, at time: TimeInterval) -> (path: [DecodedInterval], newlyDiscovered: Discovery?) {
+        let scalars = Array(ArabicNormalize.compact(text).utf16)
+        var candidates = extractor.extract(compactTranscript: scalars)
+        candidates = SuffixVerifier.filter(candidates: candidates, transcript: scalars, relations: relations)
+        let path = FreeformDecoder.decode(candidates: candidates)
+        engine.ingestFinal(intervals: path, at: time)
+
+        guard openSetEnabled, let discovery = miner?(text, time) else {
+            return (path, nil)
+        }
+        discoveries.append(discovery)
+        return (path, discovery)
+    }
+}
+
+func printFreeformSummary(
+    blocks: [FreeformSessionEngine.Block],
+    totals: [String: Int],
+    discoveries: [FreeformEvalRuntime.Discovery]
+) {
+    for block in blocks {
+        print("BLOCK: \(block.dhikrId) count=\(block.count)")
+    }
+    for discovery in discoveries {
+        print("DISCOVERED: \(discovery.id) count=\(discovery.count) arabic=\(discovery.arabic)")
+    }
+    print("BLOCKS_TOTAL: \(blocks.count)")
+    let totalsLine = totals.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: " ")
+    print("TOTALS: \(totalsLine)")
+}
+
 @main struct PipelineEval {
     static func main() async throws {
         let args = CommandLine.arguments
@@ -90,6 +145,7 @@ func loadRepetitionEndTimes(_ path: String) throws -> [Double] {
         if dhikrId != "freeform", DhikrLibrary.dhikr(dhikrId) == nil {
             print("unknown dhikr \(dhikrId)"); return
         }
+        let freeformMode = dhikrId == "freeform"
 
         let transcriber = try NawahCoreMLTranscriber(modelsDir: URL(fileURLWithPath: "eval/nawah-coreml/build/compiled"))
 
@@ -105,10 +161,12 @@ func loadRepetitionEndTimes(_ path: String) throws -> [Double] {
         //   PIPELINE_AGC=0       bypass gain normalization
         //   PIPELINE_VAD=energy  use the old energy VAD
         //   PIPELINE_PARTIALS=0  disable live partial transcription
+        //   PIPELINE_OPENSET=0   closed-set freeform baseline for ablation
         let environment = ProcessInfo.processInfo.environment
         let useAGC = environment["PIPELINE_AGC"] != "0"
         let useEnergyVAD = environment["PIPELINE_VAD"] == "energy"
         let usePartials = environment["PIPELINE_PARTIALS"] != "0"
+        let openSetEnabled = environment["PIPELINE_OPENSET"] != "0"
         let vad: VADScoring
         if useEnergyVAD {
             vad = EnergyVAD()
@@ -116,7 +174,8 @@ func loadRepetitionEndTimes(_ path: String) throws -> [Double] {
             vad = try SileroVAD(modelsDir: URL(fileURLWithPath: "eval/silero-coreml/build/compiled"))
         }
         var agc = AutomaticGainControl()
-        print("pipeline: vad=\(useEnergyVAD ? "energy" : "silero") agc=\(useAGC ? "on" : "off") partials=\(usePartials ? "on" : "off")")
+        let openSetStatus = freeformMode ? (openSetEnabled ? "on" : "off") : "n/a"
+        print("pipeline: vad=\(useEnergyVAD ? "energy" : "silero") agc=\(useAGC ? "on" : "off") partials=\(usePartials ? "on" : "off") openset=\(openSetStatus)")
 
         var events: [SimEvent] = []
         var sequence = 0
@@ -199,10 +258,7 @@ func loadRepetitionEndTimes(_ path: String) throws -> [Double] {
         }
 
         var engine = SessionEngine(single: dhikr, target: 999)
-        let freeformMode = dhikrId == "freeform"
-        let ffEngine = FreeformSessionEngine(adhkar: DhikrLibrary.adhkar)
-        let ffExtractor = CandidateExtractor(adhkar: DhikrLibrary.adhkar)
-        let ffRelations = SuffixVerifier.relations(adhkar: DhikrLibrary.adhkar)
+        var ffRuntime = FreeformEvalRuntime(adhkar: DhikrLibrary.adhkar, openSetEnabled: openSetEnabled)
         var overlay = LiveCountOverlay()
         var countUpdates: [(time: Double, count: Int, source: String)] = []
         var lastPublished = 0
@@ -236,13 +292,9 @@ func loadRepetitionEndTimes(_ path: String) throws -> [Double] {
             case .finalTranscript:
                 let priorEstimated = overlay.estimatedCount
                 if freeformMode {
-                    let scalars = Array(ArabicNormalize.compact(event.text).utf16)
-                    var cands = ffExtractor.extract(compactTranscript: scalars)
-                    cands = SuffixVerifier.filter(candidates: cands, transcript: scalars, relations: ffRelations)
-                    let path = FreeformDecoder.decode(candidates: cands)
-                    ffEngine.ingestFinal(intervals: path, at: event.time)
-                    if !path.isEmpty {
-                        print("  → decode at \(String(format: "%.2f", event.time))s: \(path.map { "\($0.dhikrId)[\($0.start)-\($0.end)]" }.joined(separator: " "))")
+                    let result = ffRuntime.ingestFinal(text: event.text, at: event.time)
+                    if !result.path.isEmpty {
+                        print("  → decode at \(String(format: "%.2f", event.time))s: \(result.path.map { "\($0.dhikrId)[\($0.start)-\($0.end)]" }.joined(separator: " "))")
                     }
                 }
                 _ = engine.ingestTranscript(event.text + " ")
@@ -256,12 +308,11 @@ func loadRepetitionEndTimes(_ path: String) throws -> [Double] {
 
         let count = engine.counts[0]
         if freeformMode {
-            for block in ffEngine.blocks {
-                print("BLOCK: \(block.dhikrId) count=\(block.count)")
-            }
-            print("BLOCKS_TOTAL: \(ffEngine.blocks.count)")
-            let totals = ffEngine.totalsByDhikr.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: " ")
-            print("TOTALS: \(totals)")
+            printFreeformSummary(
+                blocks: ffRuntime.engine.blocks,
+                totals: ffRuntime.engine.totalsByDhikr,
+                discoveries: ffRuntime.discoveries
+            )
         }
         print("COUNT: \(count)\(expected.map { " vs expected \($0) — \($0 == count ? "PASS" : "FAIL")" } ?? "")")
 
