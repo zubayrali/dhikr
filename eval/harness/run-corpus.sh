@@ -49,7 +49,11 @@ echo "$latout" | grep '^LATENCY ' | sed 's/^/  /'
 [ "$result" = "PASS" ] && pass=$((pass+1)) || fail=$((fail+1))
 # Free-form detection suites (spec section 8): deterministic concatenated corpora.
 python3 eval/harness/make_detection_corpus.py >/dev/null
+python3 eval/harness/make_openset_corpus.py >/dev/null
 DET=.build/evalharness/detection
+OPEN=.build/evalharness/openset
+OPENSET_MODE=1
+if [ "${PIPELINE_OPENSET:-1}" = "0" ]; then OPENSET_MODE=0; fi
 
 # helper: run freeform mode, check a TOTALS expectation exactly
 check_freeform() { # name, expected-blocks, expected-totals-substring
@@ -167,6 +171,90 @@ for neg in quran-negative english-negative; do
     echo "$neg: FAIL (blocks=$blocks)"; fail=$((fail+1))
   fi
 done
+
+total_for_id() { # totals-line, dhikr-id
+  echo "$1" | grep -oE "(^| )$2=[0-9]+" | head -1 | cut -d= -f2
+}
+
+discovered_total() { # totals-line
+  echo "$1" | grep -oE 'discovered-[a-f0-9]+=[0-9]+' | head -1 | cut -d= -f2
+}
+
+check_openset_single() { # name, min-count, max-count
+  local out blocks totals discoveries count ok=0
+  out=$($BIN "$OPEN/$1.wav" freeform 2>/dev/null)
+  blocks=$(echo "$out" | grep '^BLOCKS_TOTAL:' | awk '{print $2}')
+  totals=$(echo "$out" | grep '^TOTALS:')
+  discoveries=$(echo "$out" | grep -c '^DISCOVERED:' || true)
+  count=$(discovered_total "$totals")
+  if [ "$OPENSET_MODE" = "1" ]; then
+    if [[ "$blocks" == "1" && "$discoveries" == "1" && "$count" =~ ^[0-9]+$ && $count -ge $2 && $count -le $3 ]]; then ok=1; fi
+  else
+    if [[ "$blocks" == "0" && "$discoveries" == "0" ]] && ! echo "$totals" | grep -qE '=[0-9]+'; then ok=1; fi
+  fi
+  if [ "$ok" = "1" ]; then
+    echo "$1: PASS"; pass=$((pass+1))
+  else
+    echo "$1: FAIL (mode=$OPENSET_MODE blocks=$blocks discoveries=$discoveries totals=$totals)"; fail=$((fail+1))
+  fi
+}
+
+for ocase in "rabbi-zidni-x10 9 10" "rabbi-zidni-x10-minus46db 8 10" "dhun-nun-x10 9 10" "dhun-nun-x10-minus46db 8 10" "paused-unknown-x6 5 6"; do
+  set -- $ocase
+  check_openset_single "$1" "$2" "$3"
+done
+
+out=$($BIN "$OPEN/straddle-lib-to-unknown.wav" freeform 2>/dev/null)
+blocks=$(echo "$out" | grep '^BLOCKS_TOTAL:' | awk '{print $2}')
+totals=$(echo "$out" | grep '^TOTALS:')
+discoveries=$(echo "$out" | grep -c '^DISCOVERED:' || true)
+sub=$(total_for_id "$totals" subhanallah)
+alh=$(total_for_id "$totals" alhamdulillah)
+disc=$(discovered_total "$totals")
+ok=0
+if [ "$OPENSET_MODE" = "1" ]; then
+  if [[ "$blocks" == "3" && "$discoveries" == "1" && "$sub" =~ ^[0-9]+$ && $sub -ge 5 && $sub -le 6 && "$alh" =~ ^[0-9]+$ && $alh -ge 5 && $alh -le 6 && "$disc" =~ ^[0-9]+$ && $disc -ge 7 && $disc -le 8 ]]; then ok=1; fi
+else
+  if [[ "$blocks" == "2" && "$discoveries" == "0" && "$sub" == "6" && "$alh" == "6" ]]; then ok=1; fi
+fi
+if [ "$ok" = "1" ]; then
+  echo "straddle-lib-to-unknown: PASS"; pass=$((pass+1))
+else
+  echo "straddle-lib-to-unknown: FAIL (mode=$OPENSET_MODE blocks=$blocks discoveries=$discoveries totals=$totals)"; fail=$((fail+1))
+fi
+
+out=$($BIN "$OPEN/superphrase-collision-x8.wav" freeform 2>/dev/null)
+blocks=$(echo "$out" | grep '^BLOCKS_TOTAL:' | awk '{print $2}')
+totals=$(echo "$out" | grep '^TOTALS:')
+discoveries=$(echo "$out" | grep -c '^DISCOVERED:' || true)
+disc=$(discovered_total "$totals")
+ok=0
+if [ "$OPENSET_MODE" = "1" ]; then
+  if [[ "$blocks" == "1" && "$discoveries" == "1" && "$disc" =~ ^[0-9]+$ && $disc -ge 6 && $disc -le 8 ]] && ! echo "$totals" | grep -qE '(^| )subhanallah=[0-9]+'; then ok=1; fi
+else
+  if [[ "$blocks" == "0" && "$discoveries" == "0" ]] && ! echo "$totals" | grep -qE '=[0-9]+'; then ok=1; fi
+fi
+if [ "$ok" = "1" ]; then
+  echo "superphrase-collision-x8: PASS"; pass=$((pass+1))
+else
+  echo "superphrase-collision-x8: FAIL (mode=$OPENSET_MODE blocks=$blocks discoveries=$discoveries totals=$totals)"; fail=$((fail+1))
+fi
+
+check_zero_freeform_blocks() { # display-name, wav-path
+  local out blocks discoveries
+  out=$($BIN "$2" freeform 2>/dev/null)
+  blocks=$(echo "$out" | grep '^BLOCKS_TOTAL:' | awk '{print $2}')
+  discoveries=$(echo "$out" | grep -c '^DISCOVERED:' || true)
+  if [[ "$blocks" == "0" && "$discoveries" == "0" ]]; then
+    echo "$1: PASS"; pass=$((pass+1))
+  else
+    echo "$1: FAIL (mode=$OPENSET_MODE blocks=$blocks discoveries=$discoveries)"; fail=$((fail+1))
+  fi
+}
+
+check_zero_freeform_blocks arabic-conversation-negative "$OPEN/arabic-conversation-negative.wav"
+check_zero_freeform_blocks arabic-refrain-negative "$OPEN/arabic-refrain-negative.wav"
+check_zero_freeform_blocks negative-news-freeform "eval/corpus/out/negative-news.wav"
 
 echo "$pass passed, $fail failed"
 # the gate must be able to gate: any failure fails the run

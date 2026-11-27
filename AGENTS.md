@@ -276,6 +276,63 @@ N minutes without DETECTED DHIKR — not silence, since real environments never 
 quiet. Clock refreshes on any decode interval; the 14s segment cap structurally
 prevents starvation during continuous recitation.
 
+## MISSION STATE: open-set repetition mining (Phase 3 harness validation complete)
+
+Spec: docs/superpowers/specs/2026-11-27-open-set-repetition-mining-design.md.
+Phase 3 is complete; Phase 4 persistence/UI has NOT started. The pure core is
+`FreeformDetectionPipeline` + `RollingTranscriptBuffer` + `RepetitionMiner` in
+DhikrCore, and `eval/harness/pipeline_eval.swift` now exercises that production
+pipeline rather than a duplicated eval scaffold. `PIPELINE_OPENSET=0` remains
+the closed-set ablation switch.
+
+Hard-won Phase 3 correctness rules (do not regress):
+- Forced-cap transcript stitching is EXPLICIT, not time-inferred.
+  `FreeformDetectionPipeline.ingestFinal(..., continuesPreviousSegment:)`
+  stitches only when the current VAD segment was created by `segmentRebased`;
+  independent segments reset the carryover window. Time inference cannot
+  distinguish 12s forced caps from 8–14s pauses in real speech. The harness
+  derives this bit from segmenter output ordering; Phase 4 SessionController
+  integration must do the same. Never stitch across ordinary speechEnded gaps:
+  measured replay fabricated cross-pause repetitions before this rule.
+- Stitching carries at most 120 compact chars and deduplicates intervals that
+  overlap an already-ingested match by >=50%, regardless of dhikr id. Boundary
+  rotations of the active discovered needle must not rediscover or double-count.
+- Anti-harmonic suppression also applies when the atomic unit is BELOW
+  `minCompactLength`. A real mumbled istighfar recording otherwise promoted
+  `استغفر استغفر` merely because `استغفر` was too short to be a candidate.
+  Validate the medoid label as well as the raw template; blurred templates can
+  evade exact template-level checks. If the winning medoid is invalid, fall
+  through to the next-ranked candidate instead of caching failure forever.
+- No `RepetitionMiner.Config` defaults were changed in Phase 3. The fixes above
+  are structural, not threshold tuning.
+
+Measured Phase 3 evidence (2026-11-27):
+- `eval/harness/run-corpus.sh`: 30/30 with `PIPELINE_OPENSET=1` and 30/30 with
+  `PIPELINE_OPENSET=0`. The suite is now the original 20 gates plus nine
+  open-set cases and the freeform news negative. In ablation mode the unknown
+  positive cases are pinned to zero blocks, while straddle retains exactly the
+  two library blocks.
+- Synthetic positives: rabbi-zidni 10/10 clean and -46dB; 21:87 10/10 clean
+  and -46dB (including across forced-cap boundaries); paused unknown 6/6;
+  straddle blocks 6/7/6 inside the allowed 6,7–8,6 structure; super-phrase
+  collision discovers one intact 8-count block with no bare-subhanallah block.
+  Arabic conversation, Arabic refrain, English, news, and Quran negatives open
+  zero blocks.
+- Real recording replay: all 10 files in
+  `~/Library/Application Support/Dhikr/recordings` produced IDENTICAL totals in
+  both modes and zero discoveries: istighfar-alazim 5 and 6, istighfar 10, 25,
+  and 34, salawat 140, and four zero-block/no-speech sessions. The prior
+  false-positive mumbled-stem case now remains the single correct istighfar
+  block at count 10.
+- Release miner benchmark: 1.143ms per 600-char rolling buffer
+  (`swift test -c release --filter ...testMinerPerformanceOnFullRollingBuffer`),
+  well inside the single-digit-ms budget. Debug benchmark output is not
+  representative.
+- Final Phase 3 verification: `swift test` 147/147 and `./build.sh` green with
+  both universal slices at minos 14.0 / sdk 27.2.
+- Partial transcripts remain volatile-only: no rolling-buffer mutation, no
+  miner execution, no block open/switch. Do not regress this invariant.
+
 ## Hard-won: CoreAudio CFString ownership (verified in SDK headers)
 
 kAudioDevicePropertyDeviceUID / ModelUID / kAudioObjectPropertyName are +1:

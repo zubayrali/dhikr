@@ -74,55 +74,17 @@ func loadRepetitionEndTimes(_ path: String) throws -> [Double] {
     return (obj?["repetitionEndTimes"] as? [NSNumber])?.map(\.doubleValue) ?? []
 }
 
-struct FreeformEvalRuntime {
-    struct Discovery: Equatable {
-        let id: String
-        let count: Int
-        let arabic: String
-    }
-
-    typealias Miner = (_ text: String, _ time: TimeInterval) -> Discovery?
-
-    let openSetEnabled: Bool
-    let engine: FreeformSessionEngine
-    private let extractor: CandidateExtractor
-    private let relations: [SuffixVerifier.PrefixRelation]
-    private let miner: Miner?
-    private(set) var discoveries: [Discovery] = []
-
-    init(adhkar: [Dhikr], openSetEnabled: Bool, miner: Miner? = nil) {
-        self.openSetEnabled = openSetEnabled
-        self.engine = FreeformSessionEngine(adhkar: adhkar)
-        self.extractor = CandidateExtractor(adhkar: adhkar)
-        self.relations = SuffixVerifier.relations(adhkar: adhkar)
-        self.miner = miner
-    }
-
-    mutating func ingestFinal(text: String, at time: TimeInterval) -> (path: [DecodedInterval], newlyDiscovered: Discovery?) {
-        let scalars = Array(ArabicNormalize.compact(text).utf16)
-        var candidates = extractor.extract(compactTranscript: scalars)
-        candidates = SuffixVerifier.filter(candidates: candidates, transcript: scalars, relations: relations)
-        let path = FreeformDecoder.decode(candidates: candidates)
-        engine.ingestFinal(intervals: path, at: time)
-
-        guard openSetEnabled, let discovery = miner?(text, time) else {
-            return (path, nil)
-        }
-        discoveries.append(discovery)
-        return (path, discovery)
-    }
-}
-
 func printFreeformSummary(
     blocks: [FreeformSessionEngine.Block],
     totals: [String: Int],
-    discoveries: [FreeformEvalRuntime.Discovery]
+    discoveries: [DiscoveredPattern]
 ) {
     for block in blocks {
         print("BLOCK: \(block.dhikrId) count=\(block.count)")
     }
     for discovery in discoveries {
-        print("DISCOVERED: \(discovery.id) count=\(discovery.count) arabic=\(discovery.arabic)")
+        let count = totals[discovery.id] ?? discovery.occurrences.count
+        print("DISCOVERED: \(discovery.id) count=\(count) arabic=\(discovery.arabic)")
     }
     print("BLOCKS_TOTAL: \(blocks.count)")
     let totalsLine = totals.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: " ")
@@ -210,6 +172,8 @@ func printFreeformSummary(
         var scheduler = PartialTranscriptionScheduler(intervalFrames: 31, minimumVoicedFrames: 31)
         let partialSafetyTailMs = 400
         let partialMinimumSnapshotSamples = 16000
+        var lastEmittedSegmentID: Int?
+        var continuationSegmentIDs = Set<Int>()
 
         func handleSegmenterOutput(_ output: SpeechSegmenter.Output, at time: Double) async throws {
             switch output {
@@ -217,9 +181,12 @@ func printFreeformSummary(
                 appendEvent(time, .speechStarted, segmentID: segmentID)
             case .speechEnded(segmentID: let segmentID):
                 appendEvent(time, .speechEnded, segmentID: segmentID)
+                lastEmittedSegmentID = nil
             case .segmentRebased(segmentID: let segmentID):
+                if lastEmittedSegmentID != nil { continuationSegmentIDs.insert(segmentID) }
                 appendEvent(time, .segmentRebased, segmentID: segmentID)
             case .segment(let segmentSamples, segmentID: let segmentID):
+                lastEmittedSegmentID = segmentID
                 try await submitInference(samples: segmentSamples, segmentID: segmentID, partial: false, createdAt: time)
             }
         }
@@ -258,7 +225,10 @@ func printFreeformSummary(
         }
 
         var engine = SessionEngine(single: dhikr, target: 999)
-        var ffRuntime = FreeformEvalRuntime(adhkar: DhikrLibrary.adhkar, openSetEnabled: openSetEnabled)
+        let ffPipeline: FreeformDetectionPipeline? = freeformMode
+            ? FreeformDetectionPipeline(libraryAdhkar: DhikrLibrary.adhkar, openSetEnabled: openSetEnabled)
+            : nil
+        var discoveredPatterns: [DiscoveredPattern] = []
         var overlay = LiveCountOverlay()
         var countUpdates: [(time: Double, count: Int, source: String)] = []
         var lastPublished = 0
@@ -291,10 +261,18 @@ func printFreeformSummary(
                 }
             case .finalTranscript:
                 let priorEstimated = overlay.estimatedCount
-                if freeformMode {
-                    let result = ffRuntime.ingestFinal(text: event.text, at: event.time)
-                    if !result.path.isEmpty {
-                        print("  → decode at \(String(format: "%.2f", event.time))s: \(result.path.map { "\($0.dhikrId)[\($0.start)-\($0.end)]" }.joined(separator: " "))")
+                if freeformMode, let ffPipeline {
+                    let result = ffPipeline.ingestFinal(
+                        text: event.text,
+                        at: event.time,
+                        continuesPreviousSegment: continuationSegmentIDs.contains(event.segmentID)
+                    )
+                    if !result.decodedPath.isEmpty {
+                        print("  → decode at \(String(format: "%.2f", event.time))s: \(result.decodedPath.map { "\($0.dhikrId)[\($0.start)-\($0.end)]" }.joined(separator: " "))")
+                    }
+                    if let discovery = result.newlyDiscovered {
+                        discoveredPatterns.append(discovery)
+                        print("  → discovered at \(String(format: "%.2f", event.time))s: \(discovery.id) initialCount=\(discovery.occurrences.count) arabic=\(discovery.arabic)")
                     }
                 }
                 _ = engine.ingestTranscript(event.text + " ")
@@ -307,11 +285,11 @@ func printFreeformSummary(
         }
 
         let count = engine.counts[0]
-        if freeformMode {
+        if freeformMode, let ffPipeline {
             printFreeformSummary(
-                blocks: ffRuntime.engine.blocks,
-                totals: ffRuntime.engine.totalsByDhikr,
-                discoveries: ffRuntime.discoveries
+                blocks: ffPipeline.engine.blocks,
+                totals: ffPipeline.engine.totalsByDhikr,
+                discoveries: discoveredPatterns
             )
         }
         print("COUNT: \(count)\(expected.map { " vs expected \($0) — \($0 == count ? "PASS" : "FAIL")" } ?? "")")

@@ -108,6 +108,7 @@ public enum RepetitionMiner {
                 let template = Array(scalars[start..<end])
                 guard seenTemplates.insert(template).inserted else { continue }
                 guard Set(template).count >= config.minDistinctCharacters else { continue }
+                guard !isSelfHarmonic(template, config: config) else { continue }
 
                 let requiredK = length < config.shortPhraseThreshold ? config.minRepsShort : config.minRepsLong
                 guard openingBigramCount(template: template, frequency: bigramFrequency) >= requiredK else { continue }
@@ -151,8 +152,12 @@ public enum RepetitionMiner {
 
         guard !survivors.isEmpty else { return nil }
         let nonHarmonic = removeHarmonics(survivors, config: config)
-        guard let winner = selectWinner(nonHarmonic) else { return nil }
-        return makeDiscoveredPattern(from: winner, buffer: buffer)
+        for winner in rankedCandidates(nonHarmonic) {
+            if let pattern = makeDiscoveredPattern(from: winner, buffer: buffer, config: config) {
+                return pattern
+            }
+        }
+        return nil
     }
 
 
@@ -323,6 +328,34 @@ public enum RepetitionMiner {
         return false
     }
 
+    private static func isSelfHarmonic(_ template: [UInt16], config: Config) -> Bool {
+        let maxUnitLength = template.count / 2
+        guard maxUnitLength >= 2 else { return false }
+        for unitLength in 2...maxUnitLength {
+            let unit = Array(template.prefix(unitLength))
+            let budget = DhikrMatcher.maxDistance(
+                forTargetLength: unitLength,
+                baseSimilarity: config.discoveryBaseSimilarity
+            )
+            let inner = fuzzyOccurrences(template: unit, in: template, budget: budget)
+            guard inner.count >= 2 else { continue }
+
+            let maxGap = max(4, Int(Double(unitLength) * config.maxInterRepGapRatio))
+            var hasAdjacentPair = false
+            for index in 1..<inner.count {
+                if inner[index].range.lowerBound - inner[index - 1].range.upperBound <= maxGap {
+                    hasAdjacentPair = true
+                    break
+                }
+            }
+            guard hasAdjacentPair else { continue }
+
+            let matched = inner.reduce(0) { $0 + ($1.range.upperBound - $1.range.lowerBound) }
+            if Double(matched) / Double(template.count) >= 0.80 { return true }
+        }
+        return false
+    }
+
     private static func removeHarmonics(_ survivors: [CandidatePattern], config: Config) -> [CandidatePattern] {
         let ordered = survivors.sorted {
             if $0.length != $1.length { return $0.length < $1.length }
@@ -375,29 +408,18 @@ public enum RepetitionMiner {
         return spanLength > 0 && Double(overlapChars) / Double(spanLength) >= 0.80
     }
 
-    private static func selectWinner(_ candidates: [CandidatePattern]) -> CandidatePattern? {
-        var winner: CandidatePattern?
-        for candidate in candidates {
-            guard let existing = winner else {
-                winner = candidate
-                continue
-            }
-            let score = Double(candidate.totalMatchedChars) * candidate.averageSimilarity
-            let existingScore = Double(existing.totalMatchedChars) * existing.averageSimilarity
-            if abs(score - existingScore) > 1e-9 {
-                if score > existingScore { winner = candidate }
-            } else if candidate.occurrences.count != existing.occurrences.count {
-                if candidate.occurrences.count > existing.occurrences.count { winner = candidate }
-            } else if candidate.length != existing.length {
-                if candidate.length < existing.length { winner = candidate }
-            } else if candidate.runStart < existing.runStart {
-                winner = candidate
-            }
+    private static func rankedCandidates(_ candidates: [CandidatePattern]) -> [CandidatePattern] {
+        candidates.sorted { lhs, rhs in
+            let lhsScore = Double(lhs.totalMatchedChars) * lhs.averageSimilarity
+            let rhsScore = Double(rhs.totalMatchedChars) * rhs.averageSimilarity
+            if abs(lhsScore - rhsScore) > 1e-9 { return lhsScore > rhsScore }
+            if lhs.occurrences.count != rhs.occurrences.count { return lhs.occurrences.count > rhs.occurrences.count }
+            if lhs.length != rhs.length { return lhs.length < rhs.length }
+            return lhs.runStart < rhs.runStart
         }
-        return winner
     }
 
-    private static func makeDiscoveredPattern(from winner: CandidatePattern, buffer: RollingTranscriptBuffer) -> DiscoveredPattern? {
+    private static func makeDiscoveredPattern(from winner: CandidatePattern, buffer: RollingTranscriptBuffer, config: Config) -> DiscoveredPattern? {
         struct LabelCandidate {
             var range: Range<Int>
             var spaced: String
@@ -465,6 +487,7 @@ public enum RepetitionMiner {
         }
 
         let medoid = labels[medoidIndex]
+        guard !isSelfHarmonic(medoid.compactScalars, config: config) else { return nil }
         let occurrences = winner.occurrences.map(\.range)
         guard let consumedUpTo = occurrences.last?.upperBound else { return nil }
         return DiscoveredPattern(

@@ -26,6 +26,15 @@ public final class FreeformDetectionPipeline {
     private var prefixRelations: [SuffixVerifier.PrefixRelation]
     private var buffer = RollingTranscriptBuffer()
     private let minerConfig: RepetitionMiner.Config
+    private var stitchTail: [UInt16] = []
+    private var cumulativeCompactChars = 0
+    private var ingestedIntervals: [(dhikrId: String, range: Range<Int>)] = []
+    private let stitchCarryoverCompactChars = 120
+
+    private struct FinalDecode {
+        var ingestPath: [DecodedInterval]
+        var coverageRanges: [Range<Int>]
+    }
 
     public init(
         libraryAdhkar: [Dhikr],
@@ -43,18 +52,21 @@ public final class FreeformDetectionPipeline {
         rebuildNeedles()
     }
 
-    public func ingestFinal(text: String, at time: TimeInterval) -> IngestResult {
+    public func ingestFinal(text: String, at time: TimeInterval, continuesPreviousSegment: Bool = false) -> IngestResult {
+        if !continuesPreviousSegment { resetStitchingState() }
         let norm = ArabicNormalize.normalize(text)
         let compact = ArabicNormalize.compact(text)
         let scalars = Array(compact.utf16)
-        let path = decodePath(scalars: scalars)
+        let finalDecode = decodeFinal(scalars: scalars)
+        let path = finalDecode.ingestPath
+        advanceStitchingState(appending: scalars)
 
         engine.ingestFinal(intervals: path, at: time)
         guard openSetEnabled else {
             return IngestResult(decodedPath: path, newlyDiscovered: nil, hadActivity: !path.isEmpty)
         }
 
-        updateRollingBuffer(normalizedText: norm, compactLength: scalars.count, path: path, at: time)
+        updateRollingBuffer(normalizedText: norm, compactLength: scalars.count, coverageRanges: finalDecode.coverageRanges, at: time)
         let knownForms = allAdhkar().flatMap(\.compactForms)
         guard let pattern = RepetitionMiner.mine(
             buffer: buffer,
@@ -116,6 +128,81 @@ public final class FreeformDetectionPipeline {
         discoveredAdhkar[dhikrId] != nil
     }
 
+    private func decodeFinal(scalars: [UInt16]) -> FinalDecode {
+        guard openSetEnabled, !discoveredAdhkar.isEmpty else {
+            let path = decodePath(scalars: scalars)
+            for interval in path {
+                let globalStart = cumulativeCompactChars + interval.start
+                let globalEnd = cumulativeCompactChars + interval.end
+                ingestedIntervals.append((interval.dhikrId, globalStart..<globalEnd))
+            }
+            return FinalDecode(
+                ingestPath: path,
+                coverageRanges: path.map { $0.start..<$0.end }
+            )
+        }
+
+        let currentStart = cumulativeCompactChars
+        let currentEnd = currentStart + scalars.count
+        let windowBase = currentStart - stitchTail.count
+        let combinedPath = decodePath(scalars: stitchTail + scalars)
+
+        var coverageRanges: [Range<Int>] = []
+        var ingestPath: [DecodedInterval] = []
+        for interval in combinedPath {
+            let globalStart = windowBase + interval.start
+            let globalEnd = windowBase + interval.end
+
+            let clippedStart = max(globalStart, currentStart)
+            let clippedEnd = min(globalEnd, currentEnd)
+            if clippedEnd > clippedStart {
+                coverageRanges.append((clippedStart - currentStart)..<(clippedEnd - currentStart))
+            }
+
+            guard globalEnd > currentStart else { continue }
+            let globalRange = globalStart..<globalEnd
+            guard !isAlreadyIngested(globalRange) else { continue }
+            ingestPath.append(DecodedInterval(
+                start: globalStart,
+                end: globalEnd,
+                dhikrId: interval.dhikrId,
+                form: interval.form,
+                dist: interval.dist,
+                sim: interval.sim
+            ))
+            ingestedIntervals.append((interval.dhikrId, globalRange))
+        }
+
+        return FinalDecode(ingestPath: ingestPath, coverageRanges: coverageRanges)
+    }
+
+    private func isAlreadyIngested(_ range: Range<Int>) -> Bool {
+        for prior in ingestedIntervals {
+            let overlap = min(range.upperBound, prior.range.upperBound) - max(range.lowerBound, prior.range.lowerBound)
+            guard overlap > 0 else { continue }
+            let shorterLength = min(range.upperBound - range.lowerBound, prior.range.upperBound - prior.range.lowerBound)
+            guard shorterLength > 0, Double(overlap) / Double(shorterLength) >= 0.5 else { continue }
+            return true
+        }
+        return false
+    }
+
+    private func resetStitchingState() {
+        stitchTail.removeAll()
+        cumulativeCompactChars = 0
+        ingestedIntervals.removeAll()
+    }
+
+    private func advanceStitchingState(appending scalars: [UInt16]) {
+        cumulativeCompactChars += scalars.count
+        let combined = stitchTail + scalars
+        stitchTail = combined.count > stitchCarryoverCompactChars
+            ? Array(combined.suffix(stitchCarryoverCompactChars))
+            : combined
+        let futureWindowBase = cumulativeCompactChars - stitchTail.count
+        ingestedIntervals.removeAll { $0.range.upperBound <= futureWindowBase }
+    }
+
     private func decodePath(scalars: [UInt16]) -> [DecodedInterval] {
         var candidates = extractor.extract(compactTranscript: scalars)
         candidates = SuffixVerifier.filter(
@@ -129,10 +216,10 @@ public final class FreeformDetectionPipeline {
     private func updateRollingBuffer(
         normalizedText norm: String,
         compactLength: Int,
-        path: [DecodedInterval],
+        coverageRanges: [Range<Int>],
         at time: TimeInterval
     ) {
-        let coveredChars = path.reduce(0) { $0 + max(0, $1.end - $1.start) }
+        let coveredChars = coverageRanges.reduce(0) { $0 + max(0, $1.upperBound - $1.lowerBound) }
         let coverage = compactLength > 0 ? Double(coveredChars) / Double(compactLength) : 0
         if coverage < 0.60 || engine.activeBlockId == nil {
             buffer.append(normalizedText: norm, at: time)
@@ -142,7 +229,7 @@ public final class FreeformDetectionPipeline {
         let uncovered = uncoveredNormalizedSpans(
             normalizedText: norm,
             compactLength: compactLength,
-            path: path,
+            coverageRanges: coverageRanges,
             minimumLength: 7
         )
         if uncovered.isEmpty {
@@ -157,14 +244,14 @@ public final class FreeformDetectionPipeline {
     private func uncoveredNormalizedSpans(
         normalizedText norm: String,
         compactLength: Int,
-        path: [DecodedInterval],
+        coverageRanges: [Range<Int>],
         minimumLength: Int
     ) -> [String] {
         guard compactLength > 0, !norm.isEmpty else { return [] }
         var covered = [Bool](repeating: false, count: compactLength)
-        for interval in path {
-            let lower = max(0, min(compactLength, interval.start))
-            let upper = max(0, min(compactLength, interval.end))
+        for range in coverageRanges {
+            let lower = max(0, min(compactLength, range.lowerBound))
+            let upper = max(0, min(compactLength, range.upperBound))
             guard upper > lower else { continue }
             for index in lower..<upper { covered[index] = true }
         }

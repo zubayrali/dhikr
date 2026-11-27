@@ -481,11 +481,50 @@ final class OpenSetRepetitionTests: XCTestCase {
             return
         }
 
-        let second = pipeline.ingestFinal(text: secondSegment, at: 26.18)
+        let second = pipeline.ingestFinal(text: secondSegment, at: 26.18, continuesPreviousSegment: true)
 
         XCTAssertNil(second.newlyDiscovered, "the split continuation must not spawn a rotated duplicate")
         XCTAssertEqual(pipeline.discoveredAdhkar.count, 1)
-        XCTAssertEqual(pipeline.engine.totalsByDhikr[originalId], 3)
+        XCTAssertEqual(pipeline.engine.totalsByDhikr[originalId], 4)
+    }
+
+    func testMumbledIstighfarDoesNotPromoteRepeatedStemHarmonic() {
+        let pipeline = FreeformDetectionPipeline(libraryAdhkar: DhikrLibrary.adhkar)
+        _ = pipeline.ingestFinal(text: "استغفر الله استغفر الله استغفر الله استغفر", at: 4.91)
+        _ = pipeline.ingestFinal(text: "استغفر الله استغفر مستغفرك استغفر", at: 11.06)
+        let result = pipeline.ingestFinal(text: "استغفر استغفر استغفر", at: 15.09)
+
+        XCTAssertNil(result.newlyDiscovered)
+    }
+
+    func testSubminimumRepeatedWordHarmonicDoesNotDiscover() {
+        let text = Array(repeating: "استغفر", count: 6).joined(separator: " ")
+        let buffer = makeBuffer(segments: [(text, 0)])
+
+        XCTAssertNil(RepetitionMiner.mine(buffer: buffer, knownCompactForms: []))
+    }
+
+    func testPipelineDoesNotStitchIndependentSegmentsAcrossPauses() {
+        let pipeline = FreeformDetectionPipeline(libraryAdhkar: [])
+        let verse = "لا اله الا انت سبحانك اني كنت من الظالمين"
+        _ = pipeline.ingestFinal(text: [verse, verse].joined(separator: " "), at: 0)
+        XCTAssertEqual(pipeline.engine.blocks.first?.count, 2)
+
+        _ = pipeline.ingestFinal(text: "لا اله الا انت", at: 20)
+        _ = pipeline.ingestFinal(text: "سبحانك اني كنت من الظالمين", at: 40)
+
+        XCTAssertEqual(pipeline.engine.blocks.first?.count, 2)
+    }
+
+    func testPipelineStitchesOnlyExplicitForcedCapContinuations() {
+        let pipeline = FreeformDetectionPipeline(libraryAdhkar: [])
+        let verse = "لا اله الا انت سبحانك اني كنت من الظالمين"
+        _ = pipeline.ingestFinal(text: [verse, verse].joined(separator: " "), at: 0)
+
+        _ = pipeline.ingestFinal(text: "لا اله الا انت", at: 12)
+        _ = pipeline.ingestFinal(text: "سبحانك اني كنت من الظالمين", at: 14, continuesPreviousSegment: true)
+
+        XCTAssertEqual(pipeline.engine.blocks.first?.count, 3)
     }
 
     func testPipelineDiscoversSuperPhraseContainingLibraryPrefix() {
@@ -499,5 +538,25 @@ final class OpenSetRepetitionTests: XCTestCase {
         XCTAssertEqual(result.newlyDiscovered?.arabic, ArabicNormalize.normalize(superPhrase))
         XCTAssertEqual(pipeline.engine.activeBlock?.dhikrId, result.newlyDiscovered?.id)
         XCTAssertEqual(pipeline.engine.blocks.count, 1, "low coverage must feed the intact superphrase, not a library block")
+    }
+
+    func testPipelineCountsLongDiscoveryAcrossForcedCapTranscriptBoundaries() {
+        let pipeline = FreeformDetectionPipeline(libraryAdhkar: [])
+        let segments = [
+            "لا اله الا انت سبحانك اني كنت من الظالمين لا اله الا انت سبحانك اني كنت من الظالمين لا اله الا انت",
+            "سبحانك اني كنت من الظالمين لا اله الا انت سبحانك اني كنت من الظالمين لا اله الا انت سبحانك اني كنت",
+            "من الظالمين لا اله الا انت سبحانك اني كنت من الظالمين لا اله الا انت سبحانك اني كنت من الظالمين",
+            "لا اله الا انت سبحانك اني كنت من الظالمين لا اله الا انت سبحانك اني كنت من الظالمين لا اله الا انت",
+            "سبحانك اني كنت من الظالمين",
+        ]
+        let times = [14.05, 26.18, 38.66, 50.56, 52.38]
+
+        for (text, time) in zip(segments, times) {
+            _ = pipeline.ingestFinal(text: text, at: time, continuesPreviousSegment: time > 14.05)
+        }
+
+        XCTAssertEqual(pipeline.discoveredAdhkar.count, 1)
+        XCTAssertEqual(pipeline.engine.blocks.count, 1)
+        XCTAssertEqual(pipeline.engine.blocks.first?.count, 10)
     }
 }
