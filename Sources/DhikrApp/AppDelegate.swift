@@ -114,6 +114,11 @@ import DhikrCore
         mainWindow.show(section: section)
     }
 
+    func showSaveDiscovered(discoveredId: String?, arabic: String) {
+        ambient.close()
+        mainWindow.showSaveDiscovered(discoveredId: discoveredId, arabic: arabic)
+    }
+
     func closePopover() {
         ambient.close()
     }

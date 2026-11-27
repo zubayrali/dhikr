@@ -1,5 +1,11 @@
 import Foundation
 
+public enum DhikrOrigin: String, Sendable, Equatable, Codable {
+    case builtin
+    case custom
+    case discovered
+}
+
 /// A dhikr phrase the engine can count. `arabic` is the canonical form used for matching;
 /// `variants` are alternative accepted forms (people recite salawat in many forms).
 public struct Dhikr: Sendable, Equatable, Identifiable, Codable {
@@ -8,13 +14,15 @@ public struct Dhikr: Sendable, Equatable, Identifiable, Codable {
     public let transliteration: String
     public let defaultTarget: Int
     public let variants: [String]
+    public let origin: DhikrOrigin?
 
-    public init(id: String, arabic: String, transliteration: String, defaultTarget: Int, variants: [String] = []) {
+    public init(id: String, arabic: String, transliteration: String, defaultTarget: Int, variants: [String] = [], origin: DhikrOrigin? = nil) {
         self.id = id
         self.arabic = arabic
         self.transliteration = transliteration
         self.defaultTarget = defaultTarget
         self.variants = variants
+        self.origin = origin
     }
 
     /// All compact match forms, longest first (longest-first ordering prevents a short

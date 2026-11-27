@@ -59,13 +59,24 @@ final class MainWindowController: NSObject, NSWindowDelegate {
         updateVisibility()
     }
 
+    func showSaveDiscovered(discoveredId: String?, arabic: String) {
+        model.pendingDiscoveryDraft = DiscoveryDraft(discoveredId: discoveredId, arabic: arabic)
+        show(section: .adhkar)
+    }
+
     @objc private func applicationVisibilityChanged(_ notification: Notification) {
         updateVisibility()
     }
 
     private func makeWindow() -> NSWindow {
         let host = NSHostingController(
-            rootView: MainWindowView(controller: sessionController, model: model)
+            rootView: MainWindowView(
+                controller: sessionController,
+                model: model,
+                onSaveDiscovered: { [weak self] discoveredId, arabic in
+                    self?.showSaveDiscovered(discoveredId: discoveredId, arabic: arabic)
+                }
+            )
         )
         host.sizingOptions = []
         host.view.widthAnchor.constraint(greaterThanOrEqualToConstant: 840).isActive = true

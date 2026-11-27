@@ -59,20 +59,25 @@ public struct FreeformBlock: Codable, Sendable, Equatable {
     public let id: Int
     public let dhikrId: String
     public var count: Int
-    public init(id: Int, dhikrId: String, count: Int) {
+    public var discoveredArabic: String?
+
+    public init(id: Int, dhikrId: String, count: Int, discoveredArabic: String? = nil) {
         self.id = id
         self.dhikrId = dhikrId
         self.count = count
+        self.discoveredArabic = discoveredArabic
     }
 }
 
 public struct DayLog: Codable, Sendable, Equatable {
     public var totalByDhikr: [String: Int]
     public var total: Int
+    public var discoveredLabels: [String: String]?
 
-    public init(totalByDhikr: [String: Int], total: Int) {
+    public init(totalByDhikr: [String: Int], total: Int, discoveredLabels: [String: String]? = nil) {
         self.totalByDhikr = totalByDhikr
         self.total = total
+        self.discoveredLabels = discoveredLabels
     }
 }
 
@@ -119,12 +124,19 @@ public final class DhikrStore: Sendable {
 
     // MARK: - day logs
 
-    public func logCounts(_ byDhikr: [String: Int], on date: Date = Date()) {
+    public func logCounts(_ byDhikr: [String: Int], discoveredLabels: [String: String] = [:], on date: Date = Date()) {
         let key = Self.dayKey(date)
         var log = read(DayLog.self, from: "day-\(key).json") ?? DayLog(totalByDhikr: [:], total: 0)
         for (id, n) in byDhikr {
             log.totalByDhikr[id, default: 0] += n
             log.total += n
+        }
+        if !discoveredLabels.isEmpty {
+            var labels = log.discoveredLabels ?? [:]
+            for (id, label) in discoveredLabels {
+                labels[id] = label
+            }
+            log.discoveredLabels = labels
         }
         write(log, to: "day-\(key).json")
     }

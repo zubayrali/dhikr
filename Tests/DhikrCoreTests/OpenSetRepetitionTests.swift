@@ -559,4 +559,28 @@ final class OpenSetRepetitionTests: XCTestCase {
         XCTAssertEqual(pipeline.engine.blocks.count, 1)
         XCTAssertEqual(pipeline.engine.blocks.first?.count, 10)
     }
+
+    func testPipelineRestoringDiscoveredBlockRehydratesEphemeralNeedleAndLabel() {
+        let restored = FreeformBlock(
+            id: 1,
+            dhikrId: "discovered-restored",
+            count: 4,
+            discoveredArabic: "رب زدني علما"
+        )
+        let pipeline = FreeformDetectionPipeline(libraryAdhkar: [], restoring: [restored])
+
+        XCTAssertTrue(pipeline.isDiscovered(restored.dhikrId))
+        XCTAssertEqual(pipeline.displayArabic(for: restored.dhikrId), "رب زدني علما")
+        XCTAssertEqual(pipeline.displayLabel(for: restored.dhikrId), "رب زدني علما")
+        XCTAssertEqual(pipeline.engine.blocks.map(\.id), [restored.id])
+        XCTAssertEqual(pipeline.engine.blocks.map(\.dhikrId), [restored.dhikrId])
+        XCTAssertEqual(pipeline.engine.blocks.map(\.count), [restored.count])
+
+        let result = pipeline.ingestFinal(text: "رب زدني علما", at: 10)
+
+        XCTAssertNil(result.newlyDiscovered)
+        XCTAssertEqual(pipeline.engine.blocks.count, 1)
+        XCTAssertEqual(pipeline.engine.blocks.first?.count, 5)
+        XCTAssertEqual(pipeline.engine.activeBlock?.dhikrId, restored.dhikrId)
+    }
 }

@@ -5,6 +5,7 @@ import DhikrCore
 struct MainWindowView: View {
     @ObservedObject var controller: SessionController
     @ObservedObject var model: MainWindowModel
+    let onSaveDiscovered: (String?, String) -> Void
     @State private var columnVisibility = NavigationSplitViewVisibility.all
 
     var body: some View {
@@ -64,11 +65,11 @@ struct MainWindowView: View {
     private var detail: some View {
         switch model.selectedSection {
         case .history:
-            HistoryView(controller: controller)
+            HistoryView(controller: controller, onSaveDiscovered: onSaveDiscovered)
         case .routines:
             RoutinesView(controller: controller)
         case .adhkar:
-            AdhkarView(controller: controller)
+            AdhkarView(controller: controller, model: model)
         case .settings:
             SettingsPageView(controller: controller)
         }

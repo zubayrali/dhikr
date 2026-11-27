@@ -9,6 +9,7 @@ struct CustomDhikrForm: View {
     @ObservedObject var controller: SessionController
     /// non-nil when editing an existing entry
     let editing: Dhikr?
+    let discoveryDraft: DiscoveryDraft?
     /// Receives the saved id, or nil when cancelled.
     let onClose: (String?) -> Void
 
@@ -16,11 +17,12 @@ struct CustomDhikrForm: View {
     @State private var transliteration: String
     @State private var target: Int
 
-    init(controller: SessionController, editing: Dhikr? = nil, onClose: @escaping (String?) -> Void) {
+    init(controller: SessionController, editing: Dhikr? = nil, discoveryDraft: DiscoveryDraft? = nil, onClose: @escaping (String?) -> Void) {
         self.controller = controller
         self.editing = editing
+        self.discoveryDraft = discoveryDraft
         self.onClose = onClose
-        _arabic = State(initialValue: editing?.arabic ?? "")
+        _arabic = State(initialValue: editing?.arabic ?? discoveryDraft?.arabic ?? "")
         _transliteration = State(initialValue: editing?.transliteration ?? "")
         _target = State(initialValue: editing?.defaultTarget ?? 100)
     }
@@ -103,11 +105,21 @@ struct CustomDhikrForm: View {
                 Spacer()
                 Button("Cancel") { onClose(nil) }
                 Button(editing == nil ? "Add dhikr" : "Save dhikr") {
-                    let id = controller.saveCustomDhikr(
-                        id: editing?.id,
-                        arabic: arabic,
-                        transliteration: transliteration,
-                        target: target)
+                    let id: String
+                    if let discoveredId = discoveryDraft?.discoveredId {
+                        id = controller.saveDiscoveredDhikr(
+                            discoveredId: discoveredId,
+                            arabic: arabic,
+                            transliteration: transliteration,
+                            target: target)
+                    } else {
+                        id = controller.saveCustomDhikr(
+                            id: editing?.id,
+                            arabic: arabic,
+                            transliteration: transliteration,
+                            target: target,
+                            origin: discoveryDraft == nil ? nil : .discovered)
+                    }
                     onClose(id)
                 }
                 .buttonStyle(.borderedProminent)

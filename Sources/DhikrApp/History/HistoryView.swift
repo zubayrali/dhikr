@@ -3,6 +3,7 @@ import DhikrCore
 
 struct HistoryView: View {
     @ObservedObject var controller: SessionController
+    let onSaveDiscovered: ((String?, String) -> Void)?
     @StateObject private var model = HistoryViewModel()
 
     var body: some View {
@@ -152,11 +153,14 @@ struct HistoryView: View {
                         }
                     let maximum = max(rows.map(\.value).max() ?? 1, 1)
                     ForEach(rows, id: \.key) { dhikrId, count in
+                        let display = HistoryViewModel.dayDhikrDisplay(for: dhikrId, entry: entry)
                         DayDhikrRow(
-                            dhikr: DhikrLibrary.dhikr(dhikrId),
+                            dhikr: display.dhikr,
                             dhikrId: dhikrId,
+                            discoveredLabel: display.discoveredLabel,
                             count: count,
-                            fraction: Double(count) / Double(maximum)
+                            fraction: Double(count) / Double(maximum),
+                            onSaveDiscovered: saveDiscoveredAction(display: display)
                         )
                     }
                 } else {
@@ -167,13 +171,23 @@ struct HistoryView: View {
             }
         }
     }
+
+    private func saveDiscoveredAction(display: HistoryDayDhikrDisplay) -> (() -> Void)? {
+        guard display.canSaveDiscovered,
+              let label = display.discoveredLabel,
+              let onSaveDiscovered
+        else { return nil }
+        return { onSaveDiscovered(nil, label) }
+    }
 }
 
 private struct DayDhikrRow: View {
     let dhikr: Dhikr?
     let dhikrId: String
+    let discoveredLabel: String?
     let count: Int
     let fraction: Double
+    let onSaveDiscovered: (() -> Void)?
 
     var body: some View {
         VStack(alignment: .leading, spacing: DS.Spacing.xs) {
@@ -186,12 +200,24 @@ private struct DayDhikrRow: View {
                         Text(dhikr.transliteration)
                             .font(DS.Typography.footnote)
                             .foregroundStyle(DS.Colors.secondaryText)
+                    } else if let discoveredLabel {
+                        Text(discoveredLabel)
+                            .font(DS.Typography.arabicBody)
+                            .environment(\.layoutDirection, .rightToLeft)
+                        Text("Discovered phrase")
+                            .font(DS.Typography.footnote)
+                            .foregroundStyle(DS.Colors.secondaryText)
                     } else {
                         Text(dhikrId)
                             .font(DS.Typography.bodyEmphasis)
                     }
                 }
                 Spacer()
+                if let onSaveDiscovered {
+                    Button("Save", action: onSaveDiscovered)
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                }
                 Text("\(count)")
                     .font(DS.Typography.bodyEmphasis)
                     .foregroundStyle(DS.Colors.primaryText)

@@ -35,6 +35,9 @@ final class SessionController: ObservableObject {
         var activeDisplayCount: Int
         var activeEpisodeCount: Int  // current run only — displayed as secondary "+N this run"
         var activeLabel: String  // transliteration of the active block's dhikr
+        var activeArabic: String
+        var activeIsDiscovered: Bool
+        var discoveredLabels: [String: String]
     }
 
     var onCountChange: ((Int) -> Void)?
@@ -64,9 +67,10 @@ final class SessionController: ObservableObject {
     private var finalizeInFlight = false
     /// free-form detection state — all pure DhikrCore, matching runs off-main
     /// in the recognizer; decode+engine ingest is cheap enough for MainActor
-    private var freeformEngine: FreeformSessionEngine?
-    private var extractor: CandidateExtractor?
-    private var prefixRelations: [SuffixVerifier.PrefixRelation] = []
+    private var freeformPipeline: FreeformDetectionPipeline?
+    /// segment ids explicitly created by forced-cap rebases in the current
+    /// recognition session; never time-inferred
+    private var forcedCapContinuationSegmentIDs = Set<Int>()
     /// volatile rep count of the active dhikr in the current open segment —
     /// display-only, never opens or switches blocks
     private var freeformVolatileReps = 0
@@ -95,14 +99,16 @@ final class SessionController: ObservableObject {
     /// never collide with builtins. Detection picks them up automatically:
     /// extractor/engine are built from the merged library at session start.
     @discardableResult
-    func saveCustomDhikr(id: String?, arabic: String, transliteration: String, target: Int) -> String {
+    func saveCustomDhikr(id: String?, arabic: String, transliteration: String, target: Int, origin: DhikrOrigin? = nil) -> String {
         var library = store.loadUserLibrary()
         let resolvedId = id ?? "custom-\(UUID().uuidString.lowercased())"
+        let existing = id.flatMap { lookupId in library.customAdhkar.first(where: { $0.id == lookupId }) }
         let dhikr = Dhikr(
             id: resolvedId,
             arabic: arabic.trimmingCharacters(in: .whitespacesAndNewlines),
             transliteration: transliteration.trimmingCharacters(in: .whitespacesAndNewlines),
-            defaultTarget: target)
+            defaultTarget: target,
+            origin: origin ?? existing?.origin)
         if let id, let idx = library.customAdhkar.firstIndex(where: { $0.id == id }) {
             library.customAdhkar[idx] = dhikr
         } else {
@@ -111,6 +117,24 @@ final class SessionController: ObservableObject {
         store.saveUserLibrary(library)
         userLibraryVersion += 1
         return resolvedId
+    }
+
+    @discardableResult
+    func saveDiscoveredDhikr(discoveredId: String, arabic: String, transliteration: String, target: Int) -> String {
+        let savedId = saveCustomDhikr(
+            id: nil,
+            arabic: arabic,
+            transliteration: transliteration,
+            target: target,
+            origin: .discovered
+        )
+        guard let saved = DhikrLibrary.dhikr(savedId), let pipeline = freeformPipeline else { return savedId }
+        pipeline.promoteDiscovered(from: discoveredId, to: saved)
+        if let logged = freeformLoggedWatermark.removeValue(forKey: discoveredId) {
+            freeformLoggedWatermark[savedId] = max(freeformLoggedWatermark[savedId] ?? 0, logged)
+        }
+        publishFreeform()
+        return savedId
     }
 
     func deleteCustomDhikr(id: String) {
@@ -211,17 +235,23 @@ final class SessionController: ObservableObject {
         startListening()
     }
 
+    private func makeFreeformPipeline(restoring blocks: [FreeformBlock] = []) -> FreeformDetectionPipeline {
+        let pipeline = FreeformDetectionPipeline(
+            libraryAdhkar: DhikrLibrary.adhkar,
+            restoring: blocks,
+            openSetEnabled: ProcessInfo.processInfo.environment["PIPELINE_OPENSET"] != "0"
+        )
+        pipeline.engine.onMilestone = { [weak self] _, _ in
+            Task { @MainActor in self?.onMilestone?() }
+        }
+        return pipeline
+    }
+
     /// Free-form session: no dhikr chosen, detection follows the recitation.
     /// Sentinel-only pause — the mic never closes mid-session; manual End only.
     func startFreeform() {
         engine = nil
-        let ff = FreeformSessionEngine(adhkar: DhikrLibrary.adhkar)
-        ff.onMilestone = { [weak self] _, _ in
-            Task { @MainActor in self?.onMilestone?() }
-        }
-        freeformEngine = ff
-        extractor = CandidateExtractor(adhkar: DhikrLibrary.adhkar)
-        prefixRelations = SuffixVerifier.relations(adhkar: DhikrLibrary.adhkar)
+        freeformPipeline = makeFreeformPipeline()
         sessionStartedAt = Date()
         currentSetName = "Free listening"
         currentSetIdValue = "freeform"
@@ -238,14 +268,8 @@ final class SessionController: ObservableObject {
 
     func resumeUnfinished() {
         if let u = unfinished, u.mode == "freeform" {
-            let ff = FreeformSessionEngine(adhkar: DhikrLibrary.adhkar, restoring: u.freeformBlocks ?? [])
-            ff.onMilestone = { [weak self] _, _ in
-                Task { @MainActor in self?.onMilestone?() }
-            }
             engine = nil
-            freeformEngine = ff
-            extractor = CandidateExtractor(adhkar: DhikrLibrary.adhkar)
-            prefixRelations = SuffixVerifier.relations(adhkar: DhikrLibrary.adhkar)
+            freeformPipeline = makeFreeformPipeline(restoring: u.freeformBlocks ?? [])
             sessionStartedAt = u.startedAt
             currentSetName = "Free listening"
             currentSetIdValue = "freeform"
@@ -277,8 +301,8 @@ final class SessionController: ObservableObject {
     }
 
     func tap() {
-        if let ff = freeformEngine {
-            if ff.tap() { publishFreeform() }
+        if let pipeline = freeformPipeline {
+            if pipeline.tap() { publishFreeform() }
             return
         }
         guard let events = engine?.tap() else { return }
@@ -305,6 +329,7 @@ final class SessionController: ObservableObject {
         onSessionStarted?()
         guard let recognizer else { listening = false; return }
         eventTask?.cancel()
+        forcedCapContinuationSegmentIDs.removeAll()
         sessionToken += 1
         let token = sessionToken
         eventTask = Task { [weak self] in
@@ -349,7 +374,7 @@ final class SessionController: ObservableObject {
                 nawah?.logEvent("device-manager", msg)
             }
         }
-        if engine != nil && !listening {
+        if (engine != nil || freeformPipeline != nil) && !listening {
             startListening()
         }
     }
@@ -361,8 +386,9 @@ final class SessionController: ObservableObject {
         switch event {
         case .transcript(let text, segmentID: let segmentID):
             lastTranscript = text
-            if freeformEngine != nil {
-                handleFreeformTranscript(text)
+            let continuesPreviousSegment = forcedCapContinuationSegmentIDs.remove(segmentID) != nil
+            if freeformPipeline != nil {
+                handleFreeformTranscript(text, continuesPreviousSegment: continuesPreviousSegment)
                 return
             }
             guard let events = engine?.ingestTranscript(text + " ") else { return }
@@ -387,7 +413,7 @@ final class SessionController: ObservableObject {
 
         case .partialTranscript(let text, segmentID: let segmentID):
             lastTranscript = text
-            if freeformEngine != nil {
+            if freeformPipeline != nil {
                 handleFreeformPartial(text)
                 return
             }
@@ -406,6 +432,7 @@ final class SessionController: ObservableObject {
         case .speechEnded(segmentID: let segmentID):
             countOverlay.endSegment(segmentID)
         case .segmentRebased(segmentID: let segmentID):
+            forcedCapContinuationSegmentIDs.insert(segmentID)
             countOverlay.rebaseSegment(segmentID)
         case .error(let msg):
             lastTranscript = "error: \(msg)"
@@ -430,7 +457,7 @@ final class SessionController: ObservableObject {
     }
 
     private func checkAutoEnd() {
-        guard freeformEngine != nil, listening else { return }
+        guard freeformPipeline != nil, listening else { return }
         let minutes = UserDefaults.standard.integer(forKey: "autoEndMinutes")
         guard minutes > 0 else { return }
         if Date().timeIntervalSince(lastDhikrActivityAt) >= TimeInterval(minutes * 60) {
@@ -441,20 +468,26 @@ final class SessionController: ObservableObject {
 
     // MARK: - free-form detection pipeline
 
-    /// Final transcript → compact → extract candidates → suffix-verify → global
-    /// decode → engine ingest. All deterministic; the engine is the only
-    /// committed-count authority.
-    private func handleFreeformTranscript(_ text: String) {
-        guard let ff = freeformEngine, let extractor else { return }
-        let scalars = Array(ArabicNormalize.compact(text).utf16)
-        var candidates = extractor.extract(compactTranscript: scalars)
-        candidates = SuffixVerifier.filter(candidates: candidates, transcript: scalars, relations: prefixRelations)
-        let path = FreeformDecoder.decode(candidates: candidates)
-        if path.isEmpty, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+    /// Final transcript → pipeline decode/mine/engine ingest. All deterministic;
+    /// the engine is the only committed-count authority.
+    private func handleFreeformTranscript(_ text: String, continuesPreviousSegment: Bool) {
+        guard let pipeline = freeformPipeline else { return }
+        let result = pipeline.ingestFinal(
+            text: text,
+            at: Date().timeIntervalSince1970,
+            continuesPreviousSegment: continuesPreviousSegment
+        )
+        if result.decodedPath.isEmpty, result.newlyDiscovered == nil,
+           !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             (recognizer as? NawahRecognizer)?.logEvent("nomatch", String(text.prefix(80)))
         }
-        if !path.isEmpty { lastDhikrActivityAt = Date() }
-        ff.ingestFinal(intervals: path, at: Date().timeIntervalSince1970)
+        if result.hadActivity { lastDhikrActivityAt = Date() }
+        if let discovery = result.newlyDiscovered {
+            (recognizer as? NawahRecognizer)?.logEvent(
+                "discovered",
+                "\(discovery.id) initialCount=\(discovery.occurrences.count) arabic=\(discovery.arabic)"
+            )
+        }
         freeformVolatileReps = 0  // committed — volatile evidence for this audio retires
         publishFreeform()
     }
@@ -463,14 +496,8 @@ final class SessionController: ObservableObject {
     /// never open or switch blocks (spec §5). Count consecutive reps of the
     /// active dhikr in the partial's decode.
     private func handleFreeformPartial(_ text: String) {
-        guard let ff = freeformEngine, let extractor, ff.activeBlockId != nil else { return }
-        let scalars = Array(ArabicNormalize.compact(text).utf16)
-        var candidates = extractor.extract(compactTranscript: scalars)
-        candidates = SuffixVerifier.filter(candidates: candidates, transcript: scalars, relations: prefixRelations)
-        let path = FreeformDecoder.decode(candidates: candidates)
-        guard let activeId = ff.activeBlockId,
-              let active = ff.blocks.first(where: { $0.id == activeId }) else { return }
-        let reps = path.filter { $0.dhikrId == active.dhikrId }.count
+        guard let pipeline = freeformPipeline, pipeline.engine.activeBlockId != nil else { return }
+        let reps = pipeline.volatileActiveReps(inPartial: text)
         if reps > freeformVolatileReps {
             freeformVolatileReps = reps
             publishFreeform()
@@ -478,9 +505,11 @@ final class SessionController: ObservableObject {
     }
 
     private func publishFreeform() {
-        guard let ff = freeformEngine else { freeform = nil; displayedCount = 0; return }
+        guard let pipeline = freeformPipeline else { freeform = nil; displayedCount = 0; return }
+        let ff = pipeline.engine
         let active = ff.activeBlock
-        let label = active.flatMap { DhikrLibrary.dhikr($0.dhikrId)?.transliteration } ?? ""
+        let label = active.map { pipeline.displayLabel(for: $0.dhikrId) } ?? ""
+        let arabic = active.flatMap { pipeline.displayArabic(for: $0.dhikrId) } ?? ""
         // The big number is the SESSION-CUMULATIVE count for the active dhikr,
         // not the episode count — milestone haptics already fire on cumulative
         // totals, and per-episode display read as data loss every time the user
@@ -495,7 +524,10 @@ final class SessionController: ObservableObject {
             totalsByDhikr: ff.totalsByDhikr,
             activeDisplayCount: display,
             activeEpisodeCount: episode,
-            activeLabel: label
+            activeLabel: label,
+            activeArabic: arabic,
+            activeIsDiscovered: active.map { pipeline.isDiscovered($0.dhikrId) } ?? false,
+            discoveredLabels: pipeline.discoveredAdhkar.mapValues(\.arabic)
         )
         displayedCount = display
         onCountChange?(display)
@@ -561,7 +593,8 @@ final class SessionController: ObservableObject {
     }
 
     private func persistProgress() {
-        if let ff = freeformEngine {
+        if let pipeline = freeformPipeline {
+            let ff = pipeline.engine
             let u = PersistedSession(
                 setId: "freeform",
                 setName: "Free listening",
@@ -571,7 +604,14 @@ final class SessionController: ObservableObject {
                 startedAt: sessionStartedAt,
                 lastActiveAt: Date(),
                 mode: "freeform",
-                freeformBlocks: ff.blocks.map { FreeformBlock(id: $0.id, dhikrId: $0.dhikrId, count: $0.count) },
+                freeformBlocks: ff.blocks.map { block in
+                    FreeformBlock(
+                        id: block.id,
+                        dhikrId: block.dhikrId,
+                        count: block.count,
+                        discoveredArabic: pipeline.isDiscovered(block.dhikrId) ? pipeline.displayArabic(for: block.dhikrId) : nil
+                    )
+                },
                 freeformLoggedTotals: freeformLoggedWatermark)
             store.saveUnfinished(u)
             unfinished = u
@@ -666,13 +706,19 @@ final class SessionController: ObservableObject {
         }
         // free-form: delta-log per dhikr against the watermark — End/Resume
         // cycles must not double-count the restored portion
-        if let ff = freeformEngine {
+        if let pipeline = freeformPipeline {
+            let ff = pipeline.engine
             var deltas: [String: Int] = [:]
             for (dhikrId, total) in ff.totalsByDhikr {
                 let delta = total - (freeformLoggedWatermark[dhikrId] ?? 0)
                 if delta > 0 { deltas[dhikrId] = delta }
             }
-            if !deltas.isEmpty { store.logCounts(deltas) }
+            if !deltas.isEmpty {
+                store.logCounts(
+                    deltas,
+                    discoveredLabels: pipeline.discoveredAdhkar.mapValues(\.arabic)
+                )
+            }
             // the watermark must advance to what was just logged BEFORE any
             // persistProgress — otherwise resume re-logs the same counts
             for (dhikrId, total) in ff.totalsByDhikr {
@@ -691,8 +737,8 @@ final class SessionController: ObservableObject {
         autoEndTimer = nil
         listening = false
         engine = nil
-        freeformEngine = nil
-        extractor = nil
+        freeformPipeline = nil
+        forcedCapContinuationSegmentIDs.removeAll()
         freeformVolatileReps = 0
         freeform = nil
         countOverlay.reset(step: 0, committedCount: 0)

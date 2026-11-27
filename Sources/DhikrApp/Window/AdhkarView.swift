@@ -5,9 +5,12 @@ import DhikrCore
 /// custom adhkar use the same collision-guarded editor everywhere.
 struct AdhkarView: View {
     @ObservedObject var controller: SessionController
+    @ObservedObject var model: MainWindowModel
     @State private var search = ""
     @State private var selectedDhikrID: String?
     @State private var editorMode: EditorMode?
+    @State private var discoveryDraftRevision = 0
+    @State private var presentedDiscoveryDraft: DiscoveryDraft?
 
     private enum EditorMode: Equatable {
         case create
@@ -38,6 +41,21 @@ struct AdhkarView: View {
         }
         .padding(DS.Spacing.xl)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .onAppear(perform: presentPendingDiscoveryDraft)
+        .onChange(of: model.pendingDiscoveryDraft) { _, _ in
+            presentPendingDiscoveryDraft()
+        }
+    }
+
+    private func presentPendingDiscoveryDraft() {
+        guard let draft = model.pendingDiscoveryDraft else {
+            presentedDiscoveryDraft = nil
+            return
+        }
+        guard draft != presentedDiscoveryDraft else { return }
+        presentedDiscoveryDraft = draft
+        discoveryDraftRevision += 1
+        editorMode = .create
     }
 
     private func effectiveSelection(in adhkar: [Dhikr]) -> Dhikr? {
@@ -143,12 +161,24 @@ struct AdhkarView: View {
 
     private func editorCard(editing: Dhikr?) -> some View {
         Card {
-            CustomDhikrForm(controller: controller, editing: editing) { savedID in
+            CustomDhikrForm(
+                controller: controller,
+                editing: editing,
+                discoveryDraft: editing == nil ? model.pendingDiscoveryDraft : nil
+            ) { savedID in
                 if let savedID { selectedDhikrID = savedID }
+                model.pendingDiscoveryDraft = nil
                 editorMode = nil
             }
+            .id(editorFormIdentity(editing: editing))
             .padding(DS.Spacing.xs)
         }
+    }
+
+    private func editorFormIdentity(editing: Dhikr?) -> String {
+        if let editing { return "edit-\(editing.id)" }
+        if model.pendingDiscoveryDraft != nil { return "discovery-\(discoveryDraftRevision)" }
+        return "create"
     }
 
     private var missingEditor: some View {

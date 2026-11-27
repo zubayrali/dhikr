@@ -29,6 +29,11 @@ enum MainWindowSection: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
+struct DiscoveryDraft: Equatable, Sendable {
+    let discoveredId: String?
+    let arabic: String
+}
+
 /// Shared routing and visibility state for the unified window. Keeping this as
 /// a small model lets menu actions, popover buttons, and the SwiftUI sidebar all
 /// drive the same selection instead of duplicating window state.
@@ -36,4 +41,5 @@ enum MainWindowSection: String, CaseIterable, Identifiable, Sendable {
 final class MainWindowModel: ObservableObject {
     @Published var selectedSection: MainWindowSection = .history
     @Published var isVisible = false
+    @Published var pendingDiscoveryDraft: DiscoveryDraft?
 }

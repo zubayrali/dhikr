@@ -43,7 +43,22 @@ public final class FreeformDetectionPipeline {
         minerConfig: RepetitionMiner.Config = .default
     ) {
         self.baseAdhkar = libraryAdhkar
-        self.discoveredAdhkar = [:]
+        let libraryIds = Set(libraryAdhkar.map(\.id))
+        var restoredDiscoveries: [String: Dhikr] = [:]
+        for block in blocks {
+            guard let arabic = block.discoveredArabic,
+                  !libraryIds.contains(block.dhikrId),
+                  restoredDiscoveries[block.dhikrId] == nil
+            else { continue }
+            restoredDiscoveries[block.dhikrId] = Dhikr(
+                id: block.dhikrId,
+                arabic: arabic,
+                transliteration: "",
+                defaultTarget: 100,
+                origin: .discovered
+            )
+        }
+        self.discoveredAdhkar = restoredDiscoveries
         self.openSetEnabled = openSetEnabled
         self.minerConfig = minerConfig
         self.engine = FreeformSessionEngine(adhkar: libraryAdhkar, restoring: blocks)
@@ -80,7 +95,8 @@ public final class FreeformDetectionPipeline {
             id: pattern.id,
             arabic: pattern.arabic,
             transliteration: "",
-            defaultTarget: 100
+            defaultTarget: 100,
+            origin: .discovered
         )
         discoveredAdhkar[pattern.id] = ephemeral
         rebuildNeedles()

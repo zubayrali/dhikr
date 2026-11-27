@@ -543,6 +543,18 @@ struct SessionPanelView: View {
         delegate.openMainWindow(section: section)
     }
 
+    private func openSaveDiscovered(discoveredId: String?, arabic: String) {
+        guard let delegate = NSApp.delegate as? AppDelegate else { return }
+        delegate.showSaveDiscovered(discoveredId: discoveredId, arabic: arabic)
+    }
+
+    private func freeformTotalsLabel(for id: String, ff: SessionController.FreeformSessionState) -> String {
+        if let dhikr = DhikrLibrary.dhikr(id) {
+            return dhikr.transliteration.isEmpty ? dhikr.arabic : dhikr.transliteration
+        }
+        return ff.discoveredLabels[id] ?? id
+    }
+
     // MARK: - active session surface
 
     private var activeSessionSurface: some View {
@@ -597,15 +609,20 @@ struct SessionPanelView: View {
 
             if let ff = controller.freeform, let active = ff.blocks.first(where: { $0.id == ff.activeBlockId }) {
                 // active block: arabic + count — the emotional center
-                if let dhikr = DhikrLibrary.dhikr(active.dhikrId) {
-                    Text(dhikr.arabic)
-                        .font(DS.Typography.arabicTitle)
-                        .frame(maxWidth: .infinity)
-                        .lineLimit(2)
-                        .minimumScaleFactor(0.6)
-                    Text(ff.activeLabel)
-                        .font(DS.Typography.callout)
-                        .foregroundStyle(DS.Colors.secondaryText)
+                Text(ff.activeArabic)
+                    .font(DS.Typography.arabicTitle)
+                    .frame(maxWidth: .infinity)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.6)
+                Text(ff.activeIsDiscovered ? "Discovered phrase" : ff.activeLabel)
+                    .font(DS.Typography.callout)
+                    .foregroundStyle(DS.Colors.secondaryText)
+                if ff.activeIsDiscovered {
+                    Button("Save to Library") {
+                        openSaveDiscovered(discoveredId: active.dhikrId, arabic: ff.activeArabic)
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
                 }
                 Button(action: { controller.tap() }) {
                     ZStack {
@@ -666,7 +683,7 @@ struct SessionPanelView: View {
                                     .font(DS.Typography.bodyEmphasis)
                                     .monospacedDigit()
                                     .foregroundStyle(isActive ? .green : .primary)
-                                Text(DhikrLibrary.dhikr(id)?.transliteration ?? id)
+                                Text(freeformTotalsLabel(for: id, ff: ff))
                                     .font(DS.Typography.caption)
                                     .foregroundStyle(DS.Colors.secondaryText)
                                     .lineLimit(1)

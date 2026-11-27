@@ -276,14 +276,29 @@ N minutes without DETECTED DHIKR — not silence, since real environments never 
 quiet. Clock refreshes on any decode interval; the 14s segment cap structurally
 prevents starvation during continuous recitation.
 
-## MISSION STATE: open-set repetition mining (Phase 3 harness validation complete)
+## MISSION STATE: open-set repetition mining (Phase 4 implementation complete)
 
 Spec: docs/superpowers/specs/2026-11-27-open-set-repetition-mining-design.md.
-Phase 3 is complete; Phase 4 persistence/UI has NOT started. The pure core is
-`FreeformDetectionPipeline` + `RollingTranscriptBuffer` + `RepetitionMiner` in
-DhikrCore, and `eval/harness/pipeline_eval.swift` now exercises that production
-pipeline rather than a duplicated eval scaffold. `PIPELINE_OPENSET=0` remains
-the closed-set ablation switch.
+Phase 3 validation is complete. Phase 4 persistence/UI integration is
+implemented; Phase 5 final verification/validation evidence has NOT started.
+The pure core is `FreeformDetectionPipeline` + `RollingTranscriptBuffer` +
+`RepetitionMiner` in DhikrCore, and `eval/harness/pipeline_eval.swift` now
+exercises that production pipeline rather than a duplicated eval scaffold.
+`PIPELINE_OPENSET=0` remains the closed-set ablation switch.
+
+Phase 4 integration facts (do not regress):
+- `Dhikr.origin`, `FreeformBlock.discoveredArabic`, and
+  `DayLog.discoveredLabels` are optional backward-compatible persistence
+  fields; legacy JSON must decode unchanged.
+- `SessionController` uses the same production `FreeformDetectionPipeline` as
+  the harness. Its forced-cap continuity bit is derived only from
+  `segmentRebased` segment IDs, never elapsed time.
+- Saving an active discovery writes a custom dhikr with `origin: .discovered`,
+  promotes the ephemeral needle/blocks in-session, migrates the free-form
+  logging watermark, and republishes/persists. Restored unfinished sessions
+  rehydrate ephemeral needles from `discoveredArabic`.
+- History resolves live library entries before `discoveredLabels`; unsaved
+  ephemeral rows route back into the prefilled save editor.
 
 Hard-won Phase 3 correctness rules (do not regress):
 - Forced-cap transcript stitching is EXPLICIT, not time-inferred.
@@ -291,8 +306,8 @@ Hard-won Phase 3 correctness rules (do not regress):
   stitches only when the current VAD segment was created by `segmentRebased`;
   independent segments reset the carryover window. Time inference cannot
   distinguish 12s forced caps from 8–14s pauses in real speech. The harness
-  derives this bit from segmenter output ordering; Phase 4 SessionController
-  integration must do the same. Never stitch across ordinary speechEnded gaps:
+  derives this bit from segmenter output ordering, and SessionController does
+  the same. Never stitch across ordinary speechEnded gaps:
   measured replay fabricated cross-pause repetitions before this rule.
 - Stitching carries at most 120 compact chars and deduplicates intervals that
   overlap an already-ingested match by >=50%, regardless of dhikr id. Boundary

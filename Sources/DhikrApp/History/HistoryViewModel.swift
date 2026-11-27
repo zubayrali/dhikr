@@ -2,6 +2,12 @@ import Combine
 import DhikrCore
 import Foundation
 
+struct HistoryDayDhikrDisplay: Equatable {
+    let dhikr: Dhikr?
+    let discoveredLabel: String?
+    let canSaveDiscovered: Bool
+}
+
 /// Small app-shell adapter over DhikrStore + HistoryAnalytics. All aggregation
 /// rules stay in DhikrCore; this object only chooses ranges and republishes
 /// snapshots for SwiftUI.
@@ -68,6 +74,29 @@ final class HistoryViewModel: ObservableObject {
 
     func entry(on date: Date) -> DayLogEntry? {
         allAnalytics.entry(for: date)
+    }
+
+    /// History label resolution order: live library first, then the Arabic label
+    /// captured when an ephemeral discovery was logged, then the raw id as a
+    /// last-resort fallback in the view. An ephemeral row is saveable only while
+    /// its exact audible form is not already in the library — otherwise the
+    /// phrase was saved after those counts were logged and re-saving would hit
+    /// the collision guard.
+    static func dayDhikrDisplay(for dhikrId: String, entry: DayLogEntry) -> HistoryDayDhikrDisplay {
+        let dhikr = DhikrLibrary.dhikr(dhikrId)
+        let label = dhikr == nil ? entry.log.discoveredLabels?[dhikrId] : nil
+        let compactLabel = label.map { ArabicNormalize.compact($0) } ?? ""
+        let formAlreadyInLibrary = !compactLabel.isEmpty && DhikrLibrary.adhkar.contains { candidate in
+            candidate.compactForms.contains(compactLabel)
+        }
+        return HistoryDayDhikrDisplay(
+            dhikr: dhikr,
+            discoveredLabel: label,
+            canSaveDiscovered: dhikr == nil
+                && dhikrId.hasPrefix("discovered-")
+                && label != nil
+                && !formAlreadyInLibrary
+        )
     }
 
     func intensity(on date: Date) -> Double {
