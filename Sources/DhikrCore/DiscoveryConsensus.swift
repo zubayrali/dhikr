@@ -110,9 +110,7 @@ public struct DiscoveryConsensus: Sendable {
         var effectiveSamples = entry.samples
         if let tailExtension {
             effectiveSamples = entry.samples.map { sample in
-                guard let gap = sample.trailingGap,
-                      similarity(gap, tailExtension) >= 0.85 else { return sample }
-                return Sample(
+                Sample(
                     spaced: sample.spaced + " " + tailExtension,
                     compact: ArabicNormalize.compact(sample.spaced + " " + tailExtension),
                     trailingGap: sample.trailingGap

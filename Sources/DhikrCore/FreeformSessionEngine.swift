@@ -236,6 +236,20 @@ public final class FreeformSessionEngine {
         openBlock(dhikrId: dhikrId, initialCount: initialCount)
     }
 
+    /// Add already-confirmed discovered repetitions monotonically. Auto-merge
+    /// uses this when a newly mined duplicate is evidence for an existing
+    /// ephemeral unit rather than a new discovery.
+    public func addDiscoveredReps(dhikrId: String, count: Int) {
+        guard count > 0 else { return }
+        if let activeId = activeBlockId,
+           let active = blocks.first(where: { $0.id == activeId }),
+           active.dhikrId == dhikrId {
+            for _ in 0..<count { increment(activeId) }
+        } else {
+            openDiscoveredBlock(dhikrId: dhikrId, initialCount: count)
+        }
+    }
+
     /// Discard uncommitted cold-start evidence. Used when a discovery explains
     /// text that a library needle had only tentatively matched.
     public func clearPending() {

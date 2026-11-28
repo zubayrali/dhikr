@@ -641,4 +641,95 @@ final class OpenSetRepetitionTests: XCTestCase {
         XCTAssertEqual(pipeline.engine.blocks.first?.count, 5)
         XCTAssertEqual(pipeline.engine.activeBlock?.dhikrId, restored.dhikrId)
     }
+    // MARK: - Discovery quality pipeline integration
+
+    func testSession2302TranscriptsSelfCorrectWithoutDuplicateFragmentation() {
+        let pipeline = FreeformDetectionPipeline(libraryAdhkar: DhikrLibrary.adhkar)
+        let segments: [(String, TimeInterval, Bool)] = [
+            ("واستغفر الله العظيم ان الله غفور رحيم استغفر الله العظيم الا الله غفور استغفر الله العظيم الا الله", 14.61, false),
+            ("غفور واستغفر الله العظيم ان الله غفور رحيم استغفر الله العظيم ان الله غفور رحيم واستغفر الله العظيم", 26.90, true),
+            ("رحيم واستغفر الله على عظيم ان الله غفو واستغفر الله العظيم ان الله غفور رحيم", 36.78, true),
+            ("استغفر الله العظيم ان الله ما ففور رحيم استغفر الله العديه إن الله غفور رحيم أستغفر الله لعبد", 51.34, false),
+            ("غفور رحيم استغفر الله على الله غفور رحيم ونستغفر الله العظيم الاب", 64.04, true),
+        ]
+        var discoveryCount = 0
+        for (text, t, cont) in segments {
+            let res = pipeline.ingestFinal(text: text, at: t, continuesPreviousSegment: cont)
+            if res.newlyDiscovered != nil { discoveryCount += 1 }
+        }
+
+        XCTAssertEqual(discoveryCount, 1, "must not spawn a second duplicate discovered id")
+        XCTAssertEqual(pipeline.discoveredAdhkar.count, 1)
+        XCTAssertNil(pipeline.engine.totalsByDhikr["istighfar-alazim-plain"], "must not open a premature library prefix block on seg0")
+        let onlyId = pipeline.discoveredAdhkar.keys.first!
+        XCTAssertEqual(pipeline.displayArabic(for: onlyId), "استغفر الله العظيم ان الله غفور رحيم")
+        XCTAssertGreaterThanOrEqual(pipeline.engine.totalsByDhikr[onlyId] ?? 0, 9)
+    }
+
+    func testSession2310TranscriptsDiscoverFundamentalPhraseAndCountAccurately() {
+        let pipeline = FreeformDetectionPipeline(libraryAdhkar: DhikrLibrary.adhkar)
+        let segments: [(String, TimeInterval, Bool)] = [
+            ("استغفر الله العظيم ان الله غفور رحيم استغفر الله العظيم ان الله غفور رحيم استغفر الله العظيم ان الله غفور رحيم فاستغفر الله العظيم ان الله", 15.06, false),
+            ("الرحيم استغفر الله العظيم ان الله غفور رحيم استغفر وكالعظيم ان الله غفور", 21.48, true),
+            ("واستغفر الله العظيم الا الله غفور رحيم استغفر الله العظيم ان الله غفور رحيم", 28.84, false),
+            ("استغفر الله العظيم ان الله رسول استغفر الله العظيم ان الله غفر رحيم", 36.67, false),
+            ("استغفر الله العظيم ان الله غفور رحيم استغفر الله العظيم ان الله غفور رحيم استغفر الله العظيم ان الله غفور رحيم", 54.86, false),
+            ("استغفر الله العظيم ان الله غفور رحيم استغفر الله العظيم ان الله غفور رحيم استغفر الله العظيم ان الله غفور رحيم", 66.97, true),
+            ("استغفر الله العظيم ان الله غفور رحيم استغفر الله العظيم ان الله غفور رحيم استغفر الله العظيم ان الله غفور رحيم", 79.59, true),
+        ]
+        for (text, t, cont) in segments {
+            _ = pipeline.ingestFinal(text: text, at: t, continuesPreviousSegment: cont)
+        }
+
+        XCTAssertEqual(pipeline.discoveredAdhkar.count, 1)
+        XCTAssertNil(pipeline.engine.totalsByDhikr["istighfar-alazim-plain"])
+        let onlyId = pipeline.discoveredAdhkar.keys.first!
+        XCTAssertEqual(pipeline.displayArabic(for: onlyId), "استغفر الله العظيم ان الله غفور رحيم")
+        XCTAssertGreaterThanOrEqual(pipeline.engine.totalsByDhikr[onlyId] ?? 0, 16)
+    }
+
+    func testSession2257NegativeControlProducesZeroDiscoveries() {
+        let pipeline = FreeformDetectionPipeline(libraryAdhkar: DhikrLibrary.adhkar)
+        let segments: [(String, TimeInterval)] = [
+            ("فاستغفر الله العظيم رب رحيم استغناء", 9.75),
+            ("استغفر الله على اي منف الله", 19.73),
+            ("نستغفر الله العظيم الا الله العظيم", 33.85),
+            ("استغفر الله س الا الله مقصود", 41.90),
+            ("استاذ ستانف المستوى في ستونس", 57.66),
+            ("استغفر الله العظيم إن الله الرحيم استغفر الله العظيم إلا الله", 70.09),
+            ("سوف", 82.36), ("المصنع", 91.77), ("كده", 96.23),
+        ]
+        for (text, t) in segments {
+            let res = pipeline.ingestFinal(text: text, at: t)
+            XCTAssertNil(res.newlyDiscovered)
+        }
+        XCTAssertTrue(pipeline.discoveredAdhkar.isEmpty)
+    }
+
+    func testManualEditLocksDiscoveryAgainstSubsequentConsensusUpdates() {
+        let pipeline = FreeformDetectionPipeline(libraryAdhkar: [])
+        let first = pipeline.ingestFinal(text: "رب زدني علما رب زدني علما رب زدني علما", at: 0)
+        let id = first.newlyDiscovered!.id
+
+        XCTAssertTrue(pipeline.updateDiscoveredArabic(id: id, arabic: "رب زدني علما نافعا"))
+        XCTAssertEqual(pipeline.displayArabic(for: id), "رب زدني علما نافعا")
+        XCTAssertEqual(pipeline.engine.totalsByDhikr[id], 3)
+
+        _ = pipeline.ingestFinal(text: "رب زدني علما نافعا رب زدني علما نافعا", at: 5)
+        XCTAssertEqual(pipeline.engine.totalsByDhikr[id], 5)
+        XCTAssertEqual(pipeline.displayArabic(for: id), "رب زدني علما نافعا")
+    }
+
+    func testManualMergeUnifiesBlocksTotalsAndMilestones() {
+        let pipeline = FreeformDetectionPipeline(libraryAdhkar: [])
+        let d1 = pipeline.ingestFinal(text: Array(repeating: "رب زدني علما", count: 3).joined(separator: " "), at: 0).newlyDiscovered!
+        let d2 = pipeline.ingestFinal(text: Array(repeating: "اللهم بارك لنا في اوقاتنا يا رب", count: 2).joined(separator: " "), at: 20).newlyDiscovered!
+
+        XCTAssertTrue(pipeline.mergeDiscovered(from: d2.id, into: d1.id))
+        XCTAssertEqual(pipeline.discoveredAdhkar.count, 1)
+        XCTAssertNil(pipeline.discoveredAdhkar[d2.id])
+        XCTAssertEqual(pipeline.engine.totalsByDhikr[d1.id], 5)
+        XCTAssertNil(pipeline.engine.totalsByDhikr[d2.id])
+    }
+
 }

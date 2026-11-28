@@ -9,11 +9,21 @@ public final class FreeformDetectionPipeline {
         public let decodedPath: [DecodedInterval]
         public let newlyDiscovered: DiscoveredPattern?
         public let hadActivity: Bool
+        public let refinedDiscoveries: [String: String]
+        public let mergedInto: String?
 
-        public init(decodedPath: [DecodedInterval], newlyDiscovered: DiscoveredPattern?, hadActivity: Bool) {
+        public init(
+            decodedPath: [DecodedInterval],
+            newlyDiscovered: DiscoveredPattern?,
+            hadActivity: Bool,
+            refinedDiscoveries: [String: String] = [:],
+            mergedInto: String? = nil
+        ) {
             self.decodedPath = decodedPath
             self.newlyDiscovered = newlyDiscovered
             self.hadActivity = hadActivity
+            self.refinedDiscoveries = refinedDiscoveries
+            self.mergedInto = mergedInto
         }
     }
 
@@ -25,6 +35,7 @@ public final class FreeformDetectionPipeline {
     private var extractor: CandidateExtractor
     private var prefixRelations: [SuffixVerifier.PrefixRelation]
     private var buffer = RollingTranscriptBuffer()
+    private var consensus = DiscoveryConsensus()
     private let minerConfig: RepetitionMiner.Config
     private var stitchTail: [UInt16] = []
     private var cumulativeCompactChars = 0
@@ -34,6 +45,7 @@ public final class FreeformDetectionPipeline {
     private struct FinalDecode {
         var ingestPath: [DecodedInterval]
         var coverageRanges: [Range<Int>]
+        var fullyWithinSegment: [Bool]
     }
 
     public init(
@@ -59,6 +71,9 @@ public final class FreeformDetectionPipeline {
             )
         }
         self.discoveredAdhkar = restoredDiscoveries
+        for (id, dhikr) in restoredDiscoveries {
+            consensus.seed(id: id, arabic: dhikr.arabic, occurrenceTexts: [dhikr.arabic])
+        }
         self.openSetEnabled = openSetEnabled
         self.minerConfig = minerConfig
         self.engine = FreeformSessionEngine(adhkar: libraryAdhkar, restoring: blocks)
@@ -74,21 +89,87 @@ public final class FreeformDetectionPipeline {
         let scalars = Array(compact.utf16)
         let finalDecode = decodeFinal(scalars: scalars)
         let path = finalDecode.ingestPath
-        advanceStitchingState(appending: scalars)
+        let coveredChars = finalDecode.coverageRanges.reduce(0) { $0 + max(0, $1.upperBound - $1.lowerBound) }
+        let coverage = scalars.count > 0 ? Double(coveredChars) / Double(scalars.count) : 0
 
-        engine.ingestFinal(intervals: path, at: time)
-        guard openSetEnabled else {
-            return IngestResult(decodedPath: path, newlyDiscovered: nil, hadActivity: !path.isEmpty)
+        var refinedDiscoveries: [String: String] = [:]
+        var mergedInto: String?
+        var pattern: DiscoveredPattern?
+        var committedPath = path
+        var appendedForPrecommitMining = false
+        var segmentStartInBuffer = 0
+
+        if openSetEnabled && (coverage < 0.60 || engine.activeBlockId == nil) {
+            buffer.append(normalizedText: norm, at: time)
+            appendedForPrecommitMining = true
+            segmentStartInBuffer = max(0, buffer.compactCount - scalars.count)
+            pattern = RepetitionMiner.mine(
+                buffer: buffer,
+                knownCompactForms: allAdhkar().flatMap(\.compactForms),
+                config: minerConfig
+            )
+            if let pattern {
+                committedPath = filterSubsumedIntervals(
+                    path,
+                    pattern: pattern,
+                    segmentStartInBuffer: segmentStartInBuffer,
+                    segmentLength: scalars.count
+                )
+            }
         }
 
-        updateRollingBuffer(normalizedText: norm, compactLength: scalars.count, coverageRanges: finalDecode.coverageRanges, at: time)
-        let knownForms = allAdhkar().flatMap(\.compactForms)
-        guard let pattern = RepetitionMiner.mine(
-            buffer: buffer,
-            knownCompactForms: knownForms,
-            config: minerConfig
-        ) else {
-            return IngestResult(decodedPath: path, newlyDiscovered: nil, hadActivity: !path.isEmpty)
+        engine.ingestFinal(intervals: committedPath, at: time)
+        advanceStitchingState(appending: scalars)
+        guard openSetEnabled else {
+            return IngestResult(decodedPath: committedPath, newlyDiscovered: nil, hadActivity: !committedPath.isEmpty)
+        }
+
+        if !appendedForPrecommitMining {
+            updateRollingBuffer(normalizedText: norm, compactLength: scalars.count, coverageRanges: finalDecode.coverageRanges, at: time)
+            pattern = RepetitionMiner.mine(
+                buffer: buffer,
+                knownCompactForms: allAdhkar().flatMap(\.compactForms),
+                config: minerConfig
+            )
+        }
+
+        for (id, refined) in recordConsensusEvidence(finalDecode: finalDecode, normalizedText: norm, compactLength: scalars.count) {
+            refinedDiscoveries[id] = refined
+        }
+
+        guard let pattern else {
+            return IngestResult(
+                decodedPath: committedPath,
+                newlyDiscovered: nil,
+                hadActivity: !committedPath.isEmpty,
+                refinedDiscoveries: refinedDiscoveries,
+                mergedInto: nil
+            )
+        }
+
+        if let target = discoveredAdhkar.values.sorted(by: { $0.id < $1.id }).first(where: {
+            DiscoveryConsensus.shouldAutoMerge(candidateArabic: pattern.arabic, into: $0.arabic)
+        }) {
+            engine.clearPending()
+            engine.addDiscoveredReps(dhikrId: target.id, count: pattern.occurrences.count)
+            consensus.mergeSamples(from: pattern.id, into: target.id, incomingTexts: pattern.occurrenceTexts)
+            if let refined = consensus.proposedRefinement(
+                for: target.id,
+                knownLibraryCompactForms: baseAdhkar.flatMap(\.compactForms),
+                config: minerConfig
+            ) {
+                replaceDiscoveredArabic(id: target.id, arabic: refined)
+                refinedDiscoveries[target.id] = refined
+            }
+            buffer.drainPrefix(upToCompactOffset: pattern.consumedUpTo)
+            mergedInto = target.id
+            return IngestResult(
+                decodedPath: committedPath,
+                newlyDiscovered: nil,
+                hadActivity: true,
+                refinedDiscoveries: refinedDiscoveries,
+                mergedInto: mergedInto
+            )
         }
 
         let ephemeral = Dhikr(
@@ -99,11 +180,18 @@ public final class FreeformDetectionPipeline {
             origin: .discovered
         )
         discoveredAdhkar[pattern.id] = ephemeral
+        consensus.seed(id: pattern.id, arabic: pattern.arabic, occurrenceTexts: pattern.occurrenceTexts)
         rebuildNeedles()
         engine.clearPending()
         engine.openDiscoveredBlock(dhikrId: pattern.id, initialCount: pattern.occurrences.count)
         buffer.drainPrefix(upToCompactOffset: pattern.consumedUpTo)
-        return IngestResult(decodedPath: path, newlyDiscovered: pattern, hadActivity: true)
+        return IngestResult(
+            decodedPath: committedPath,
+            newlyDiscovered: pattern,
+            hadActivity: true,
+            refinedDiscoveries: refinedDiscoveries,
+            mergedInto: nil
+        )
     }
 
     /// Volatile partial evidence for the active block only. This performs a
@@ -122,6 +210,7 @@ public final class FreeformDetectionPipeline {
 
     public func promoteDiscovered(from discoveredId: String, to savedDhikr: Dhikr) {
         guard discoveredAdhkar.removeValue(forKey: discoveredId) != nil else { return }
+        consensus.remove(id: discoveredId)
         if let existingIndex = baseAdhkar.firstIndex(where: { $0.id == savedDhikr.id }) {
             baseAdhkar[existingIndex] = savedDhikr
         } else {
@@ -129,6 +218,41 @@ public final class FreeformDetectionPipeline {
         }
         engine.migrateBlock(from: discoveredId, to: savedDhikr.id)
         rebuildNeedles()
+    }
+
+    @discardableResult
+    public func updateDiscoveredArabic(id: String, arabic: String) -> Bool {
+        let trimmed = ArabicNormalize.normalize(arabic)
+        guard var existing = discoveredAdhkar[id],
+              ArabicNormalize.compact(trimmed).count >= CandidateExtractor.minimumFormLength else { return false }
+        existing = Dhikr(
+            id: existing.id,
+            arabic: trimmed,
+            transliteration: existing.transliteration,
+            defaultTarget: existing.defaultTarget,
+            variants: existing.variants,
+            origin: existing.origin
+        )
+        discoveredAdhkar[id] = existing
+        consensus.lock(id: id, arabic: trimmed)
+        rebuildNeedles()
+        return true
+    }
+
+    @discardableResult
+    public func mergeDiscovered(from sourceId: String, into targetId: String) -> Bool {
+        guard sourceId != targetId,
+              discoveredAdhkar[sourceId] != nil,
+              discoveredAdhkar[targetId] != nil || baseAdhkar.contains(where: { $0.id == targetId }) else { return false }
+        discoveredAdhkar.removeValue(forKey: sourceId)
+        if discoveredAdhkar[targetId] != nil {
+            consensus.mergeSamples(from: sourceId, into: targetId, incomingTexts: [])
+        } else {
+            consensus.remove(id: sourceId)
+        }
+        engine.migrateBlock(from: sourceId, to: targetId)
+        rebuildNeedles()
+        return true
     }
 
     public func displayArabic(for dhikrId: String) -> String? {
@@ -154,7 +278,8 @@ public final class FreeformDetectionPipeline {
             }
             return FinalDecode(
                 ingestPath: path,
-                coverageRanges: path.map { $0.start..<$0.end }
+                coverageRanges: path.map { $0.start..<$0.end },
+                fullyWithinSegment: path.map { _ in true }
             )
         }
 
@@ -165,6 +290,7 @@ public final class FreeformDetectionPipeline {
 
         var coverageRanges: [Range<Int>] = []
         var ingestPath: [DecodedInterval] = []
+        var fullyWithinSegment: [Bool] = []
         for interval in combinedPath {
             let globalStart = windowBase + interval.start
             let globalEnd = windowBase + interval.end
@@ -175,21 +301,26 @@ public final class FreeformDetectionPipeline {
                 coverageRanges.append((clippedStart - currentStart)..<(clippedEnd - currentStart))
             }
 
-            guard globalEnd > currentStart else { continue }
+            guard globalEnd > currentStart, clippedEnd > clippedStart else { continue }
             let globalRange = globalStart..<globalEnd
             guard !isAlreadyIngested(globalRange) else { continue }
             ingestPath.append(DecodedInterval(
-                start: globalStart,
-                end: globalEnd,
+                start: clippedStart - currentStart,
+                end: clippedEnd - currentStart,
                 dhikrId: interval.dhikrId,
                 form: interval.form,
                 dist: interval.dist,
                 sim: interval.sim
             ))
+            fullyWithinSegment.append(globalStart >= currentStart && globalEnd <= currentEnd)
             ingestedIntervals.append((interval.dhikrId, globalRange))
         }
 
-        return FinalDecode(ingestPath: ingestPath, coverageRanges: coverageRanges)
+        return FinalDecode(
+            ingestPath: ingestPath,
+            coverageRanges: coverageRanges,
+            fullyWithinSegment: fullyWithinSegment
+        )
     }
 
     private func isAlreadyIngested(_ range: Range<Int>) -> Bool {
@@ -227,6 +358,103 @@ public final class FreeformDetectionPipeline {
             relations: prefixRelations
         )
         return FreeformDecoder.decode(candidates: candidates)
+    }
+
+    private func filterSubsumedIntervals(
+        _ path: [DecodedInterval],
+        pattern: DiscoveredPattern,
+        segmentStartInBuffer: Int,
+        segmentLength: Int
+    ) -> [DecodedInterval] {
+        let localOccurrences = pattern.occurrences.compactMap { range -> Range<Int>? in
+            let start = range.lowerBound - segmentStartInBuffer
+            let end = range.upperBound - segmentStartInBuffer
+            let lower = max(0, start)
+            let upper = min(segmentLength, end)
+            guard upper > lower else { return nil }
+            return lower..<upper
+        }
+        return path.filter { interval in
+            let intervalRange = interval.start..<interval.end
+            let overlaps = localOccurrences.contains { occurrence in
+                min(occurrence.upperBound, intervalRange.upperBound) > max(occurrence.lowerBound, intervalRange.lowerBound)
+            }
+            let properPrefix = pattern.compact != interval.form && pattern.compact.hasPrefix(interval.form)
+            return !overlaps && !properPrefix
+        }
+    }
+
+    private func recordConsensusEvidence(
+        finalDecode: FinalDecode,
+        normalizedText norm: String,
+        compactLength: Int
+    ) -> [String: String] {
+        var refined: [String: String] = [:]
+        var touched = Set<String>()
+        let words = wordSpans(normalizedText: norm)
+
+        for (index, interval) in finalDecode.ingestPath.enumerated() {
+            guard discoveredAdhkar[interval.dhikrId] != nil,
+                  index < finalDecode.fullyWithinSegment.count,
+                  finalDecode.fullyWithinSegment[index] else { continue }
+            let matched = spacedText(compactRange: interval.start..<interval.end, wordSpans: words)
+            guard !matched.isEmpty else { continue }
+            let nextStart = finalDecode.ingestPath.dropFirst(index + 1).first?.start ?? compactLength
+            let gapEnd = max(interval.end, min(compactLength, nextStart))
+            let gap = gapEnd > interval.end ? spacedText(compactRange: interval.end..<gapEnd, wordSpans: words) : ""
+            consensus.recordOccurrence(
+                id: interval.dhikrId,
+                matchedText: matched,
+                trailingGap: gap.isEmpty ? nil : gap
+            )
+            touched.insert(interval.dhikrId)
+        }
+
+        var needlesDirty = false
+        for id in touched {
+            guard let proposal = consensus.proposedRefinement(
+                for: id,
+                knownLibraryCompactForms: baseAdhkar.flatMap(\.compactForms),
+                config: minerConfig
+            ) else { continue }
+            replaceDiscoveredArabic(id: id, arabic: proposal)
+            refined[id] = proposal
+            needlesDirty = true
+        }
+        if needlesDirty { rebuildNeedles() }
+        return refined
+    }
+
+    private func replaceDiscoveredArabic(id: String, arabic: String) {
+        guard let existing = discoveredAdhkar[id] else { return }
+        discoveredAdhkar[id] = Dhikr(
+            id: existing.id,
+            arabic: arabic,
+            transliteration: existing.transliteration,
+            defaultTarget: existing.defaultTarget,
+            variants: existing.variants,
+            origin: existing.origin
+        )
+    }
+
+    private func wordSpans(normalizedText norm: String) -> [(word: String, range: Range<Int>)] {
+        let words = norm.split(whereSeparator: { $0.isWhitespace }).map(String.init)
+        var result: [(word: String, range: Range<Int>)] = []
+        result.reserveCapacity(words.count)
+        var offset = 0
+        for word in words {
+            let length = Array(word.utf16).count
+            guard length > 0 else { continue }
+            result.append((word, offset..<(offset + length)))
+            offset += length
+        }
+        return result
+    }
+
+    private func spacedText(compactRange: Range<Int>, wordSpans: [(word: String, range: Range<Int>)]) -> String {
+        wordSpans.filter { $0.range.lowerBound < compactRange.upperBound && $0.range.upperBound > compactRange.lowerBound }
+            .map(\.word)
+            .joined(separator: " ")
     }
 
     private func updateRollingBuffer(
