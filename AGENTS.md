@@ -237,7 +237,7 @@ the authoritative source. Implemented as specced:
   (k=2 cold-start rhythm gate committing count=2 atomically, k=1 exception >=28 chars
   at sim>=0.88, hysteresis absorption of blurred bare-prefix reps, cumulative
   per-dhikr milestones, taps rejected pre-block).
-- Library: 32 adhkar. Quranic verses DELIBERATELY EXCLUDED (21:87, Ayat al-Kursi,
+- Library: 33 adhkar. Quranic verses DELIBERATELY EXCLUDED (21:87, Ayat al-Kursi,
   Fatiha phrases) — Quran recitation must open zero blocks; the k=2 gate plus these
   exclusions are the never-hallucinate mechanism.
 - Shell: startFreeform in SessionController; panel has Start listening + free-form
@@ -399,6 +399,18 @@ Measured forced-cap remediation evidence (2026-11-27):
   blurred tail-missing attempt is deliberately not inflated into a full rep.
 - Final `./build.sh`: green; both universal slices verified minos 14.0 / sdk
   27.2 and the stable `Dhikr Development` signature.
+
+Deliberate-variant attribution correction (2026-11-28, do not regress):
+- `hasbiyallahu-arshi` (`حسبي الله لا إله إلا هو عليه توكلت وهو رب العرش العظيم`)
+  is a distinct builtin dhikr, never a variant of `hasbunallah`
+  (`حسبنا الله ونعم الوكيل`). The two are deliberately chosen different adhkar;
+  canonicalizing them into one id is semantic misattribution even when the count
+  is numerically correct. Do not recombine them. Historical sessions already
+  persisted under `hasbunallah` cannot be migrated safely because committed
+  blocks do not record which matched form produced them.
+- Real `06-45-11Z` replay after the split: `hasbiyallahu-arshi=6` in one block,
+  with no `hasbunallah` block. Earlier blocks in the same recording remain
+  custom salawat=3, tahlil=8, hawqala-aliy=5.
 
 Ultra-long closed-set frontier deferral facts (2026-11-27, do not regress):
 - `continuesIntoNextSegment` is explicit forced-cap-forward continuity: it is

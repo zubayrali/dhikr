@@ -137,9 +137,9 @@ public enum DhikrLibrary {
 
         // morning/evening wirds (hisnul muslim, non-Quranic)
         Dhikr(id: "hasbunallah", arabic: "حسبنا الله ونعم الوكيل",
-              transliteration: "Hasbunallahu wa ni'mal wakil", defaultTarget: 100, variants: [
-            "حسبي الله لا إله إلا هو عليه توكلت وهو رب العرش العظيم",
-        ]),
+              transliteration: "Hasbunallahu wa ni'mal wakil", defaultTarget: 100),
+        Dhikr(id: "hasbiyallahu-arshi", arabic: "حسبي الله لا إله إلا هو عليه توكلت وهو رب العرش العظيم",
+              transliteration: "Hasbiyallahu la ilaha illa huwa...", defaultTarget: 7),
         Dhikr(id: "ya-hayyu", arabic: "يا حي يا قيوم برحمتك أستغيث",
               transliteration: "Ya hayyu ya qayyum birahmatika astaghith", defaultTarget: 40),
         Dhikr(id: "bismillah-illadhi", arabic: "بسم الله الذي لا يضر مع اسمه شيء في الأرض ولا في السماء وهو السميع العليم",

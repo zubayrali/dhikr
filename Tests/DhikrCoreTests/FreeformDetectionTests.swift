@@ -431,6 +431,28 @@ final class FreeformDetectionTests: XCTestCase {
     }
 
 
+    /// The hasbunallah family in the REAL library: Hasbiyallahu al-arshi is a
+    /// deliberately different morning/evening wird, not an orthographic variant
+    /// of حسبنا الله ونعم الوكيل. Attribution must follow the recited form.
+    func testHasbiyallahuArshiAttributesToStandaloneEntry() {
+        let adhkar = DhikrLibrary.builtinAdhkar
+        let longEngine = FreeformSessionEngine(adhkar: adhkar)
+        let longForm = "حسبي الله لا إله إلا هو عليه توكلت وهو رب العرش العظيم"
+        ingest(longEngine, text: [longForm, longForm].joined(separator: " "), adhkar: adhkar, time: 0)
+        XCTAssertEqual(longEngine.blocks.count, 1)
+        XCTAssertEqual(longEngine.blocks.first?.dhikrId, "hasbiyallahu-arshi")
+        XCTAssertEqual(longEngine.blocks.first?.count, 2)
+        XCTAssertNil(longEngine.totalsByDhikr["hasbunallah"])
+
+        let shortEngine = FreeformSessionEngine(adhkar: adhkar)
+        let shortForm = "حسبنا الله ونعم الوكيل"
+        ingest(shortEngine, text: [shortForm, shortForm].joined(separator: " "), adhkar: adhkar, time: 0)
+        XCTAssertEqual(shortEngine.blocks.count, 1)
+        XCTAssertEqual(shortEngine.blocks.first?.dhikrId, "hasbunallah")
+        XCTAssertEqual(shortEngine.blocks.first?.count, 2)
+        XCTAssertNil(shortEngine.totalsByDhikr["hasbiyallahu-arshi"])
+    }
+
     /// The istighfar-alazim family in the REAL library: deliberate alternative
     /// forms are separate entries. Reciting the plain form must attribute
     /// entirely to istighfar-alazim-plain; the wa-atubu-ilayh form cannot match
