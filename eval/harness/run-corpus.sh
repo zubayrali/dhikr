@@ -267,7 +267,9 @@ check_discovery_quality_case() { # name, min-count, max-count, max-arabic-chars(
     if [[ "$blocks" == "1" && "$discoveries" == "1" && "$count" =~ ^[0-9]+$ && $count -ge $2 && $count -le $3 && -z "$plain" ]]; then ok=1; fi
     if [ "$4" != "0" ] && [ "$len" -gt "$4" ]; then ok=0; fi
   else
-    if [[ "$blocks" == "0" && "$discoveries" == "0" ]] && ! echo "$totals" | grep -qE '=[0-9]+'; then ok=1; fi
+    # Ablation disables discovery only; the closed-set library may still count
+    # the genuinely recited istighfar prefix inside these super-phrases.
+    if [[ "$discoveries" == "0" ]]; then ok=1; fi
   fi
   if [ "$ok" = "1" ]; then
     echo "$1: PASS"; pass=$((pass+1))
