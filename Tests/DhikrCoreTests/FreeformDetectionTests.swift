@@ -356,7 +356,7 @@ final class FreeformDetectionTests: XCTestCase {
         let adhkar = DhikrLibrary.adhkar
         let extractor = CandidateExtractor(adhkar: adhkar)
         // worst realistic case: a 14s capped segment of continuous fast recitation,
-        // roughly 400 compact chars, against the full 32-dhikr library
+        // roughly 400 compact chars, against the full 33-dhikr library
         let rep = ArabicNormalize.compact("سبحان الله وبحمده ")
         var text = ""
         while text.count < 400 { text += rep }
@@ -674,6 +674,43 @@ final class FreeformDetectionTests: XCTestCase {
         let repeated = Array(repeating: bare, count: 5).joined()
         let hypotheses = extractor.extractFrontierPrefixes(compactTranscript: Array(repeated.utf16))
         XCTAssertFalse(hypotheses.contains { $0.dhikrId == composite.id })
+    }
+
+    func testHighConfidenceLongFormDoesNotClobberPendingLowSimEvidence() {
+        let dhikr = Dhikr(id: "eval-long", arabic: "حسبي الله لا إله إلا هو عليه توكلت وهو رب العرش العظيم", transliteration: "", defaultTarget: 7)
+        let engine = FreeformSessionEngine(adhkar: [dhikr])
+        let form = ArabicNormalize.compact(dhikr.arabic)
+        _ = engine.ingestFinal(intervals: [
+            DecodedInterval(start: 0, end: 43, dhikrId: dhikr.id, form: form, dist: 10, sim: 0.767),
+            DecodedInterval(start: 43, end: 86, dhikrId: dhikr.id, form: form, dist: 0, sim: 1.0),
+        ], at: 0)
+
+        XCTAssertEqual(engine.blocks.count, 1)
+        XCTAssertEqual(engine.blocks.first?.count, 2,
+                       "a high-confidence long-form rep is rhythm evidence for the same unit; it must not discard a prior within-budget blurred rep")
+    }
+
+    func testHasbiyallahuArshiRealTranscriptReplayCountsAllRepetitions() {
+        let pipeline = FreeformDetectionPipeline(libraryAdhkar: DhikrLibrary.builtinAdhkar)
+        let segments: [(String, TimeInterval, Bool, Bool)] = [
+            ("حسبي الله لا اله الا هو كذوه رب العش العظيم الله لا اله الا وعليه توكل وهو رب العش العظيم حسبي الله لا اله الا هو عليه توكل وهو رب العش العظيم حسبي الله لا اله الا هو عليه توك", 108.44, false, true),
+            ("رب العرش العظيم حسبي الله لا اله الا هو عليه توكلته وهو رب العش العظيم حسبي الله لا اله الا هو عليه توكلت وهو رب العش العظيم حسبي الله لا اله الا هو عليه توكل", 120.88, true, true),
+            ("وكلت وهو رب العش العظيم حسبي الله لا اله الا هو عليه توكلت وهو رب العرش العظيم", 124.21, true, false),
+        ]
+        var trace: [String] = []
+        for (text, t, cont, intoNext) in segments {
+            let result = pipeline.ingestFinal(
+                text: text,
+                at: t,
+                continuesPreviousSegment: cont,
+                continuesIntoNextSegment: intoNext
+            )
+            trace.append("\(t): " + result.decodedPath.map { "\($0.dhikrId)[\($0.start)-\($0.end)] sim\($0.sim)" }.joined(separator: " "))
+        }
+
+        XCTAssertEqual(pipeline.engine.totalsByDhikr["hasbiyallahu-arshi"] ?? 0, 8,
+                       "the 06-45-11 transcript stream aligns best to eight repetitions; ASR blur and forced caps must not drop two\n" + trace.joined(separator: "\n"))
+        XCTAssertNil(pipeline.engine.totalsByDhikr["hasbunallah"])
     }
 
     func testSavedCustomLongIstighfarStitchesAcrossForcedCapReplay() {

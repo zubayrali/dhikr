@@ -256,11 +256,33 @@ public final class FreeformSessionEngine {
             return
         }
 
-        // 3. cold-start gate
-        let formLen = m.form.count
-        let isLongDistinctive = formLen >= longFormLength && m.sim >= longFormSim
+        // 3. cold-start gate. Rhythm is computed before the long-form k=1
+        // exception so a strong rep cannot erase a prior within-budget blurred
+        // rep of the same unit; together they are stronger repetitive evidence,
+        // not independent one-off matches.
+        let formLength = max(1, m.form.count)
+        let rhythmicallyAdjacent: Bool
+        if let p = pending, p.dhikrId == m.dhikrId {
+            let window = continuesPreviousSegment ? max(adjacencyWindow, forcedCapAdjacencyWindow) : adjacencyWindow
+            let timeOK = time - p.lastTime <= window
+            let gapOK: Bool
+            if continuesPreviousSegment {
+                gapOK = Double(gapChars) <= Double(formLength) * gapRatio
+            } else {
+                gapOK = Double(gapChars) <= Double(formLength) * gapRatio || previousSegmentContinuity(time: time)
+            }
+            rhythmicallyAdjacent = timeOK && gapOK
+        } else {
+            rhythmicallyAdjacent = false
+        }
+
+        let isLongDistinctive = formLength >= longFormLength && m.sim >= longFormSim
         if isLongDistinctive {
-            openBlock(dhikrId: m.dhikrId, initialCount: 1)
+            if rhythmicallyAdjacent, let p = pending {
+                openBlock(dhikrId: m.dhikrId, initialCount: p.count + 1)
+            } else {
+                openBlock(dhikrId: m.dhikrId, initialCount: 1)
+            }
             pending = nil
             return
         }
@@ -280,22 +302,6 @@ public final class FreeformSessionEngine {
             openBlock(dhikrId: m.dhikrId, initialCount: 2)
             pending = nil
             return
-        }
-
-        let formLength = max(1, m.form.count)
-        let rhythmicallyAdjacent: Bool
-        if let p = pending, p.dhikrId == m.dhikrId {
-            let window = continuesPreviousSegment ? max(adjacencyWindow, forcedCapAdjacencyWindow) : adjacencyWindow
-            let timeOK = time - p.lastTime <= window
-            let gapOK: Bool
-            if continuesPreviousSegment {
-                gapOK = Double(gapChars) <= Double(formLength) * gapRatio
-            } else {
-                gapOK = Double(gapChars) <= Double(formLength) * gapRatio || previousSegmentContinuity(time: time)
-            }
-            rhythmicallyAdjacent = timeOK && gapOK
-        } else {
-            rhythmicallyAdjacent = false
         }
 
         if rhythmicallyAdjacent, var p = pending {

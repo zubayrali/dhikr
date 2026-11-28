@@ -408,9 +408,32 @@ Deliberate-variant attribution correction (2026-11-28, do not regress):
   is numerically correct. Do not recombine them. Historical sessions already
   persisted under `hasbunallah` cannot be migrated safely because committed
   blocks do not record which matched form produced them.
-- Real `06-45-11Z` replay after the split: `hasbiyallahu-arshi=6` in one block,
-  with no `hasbunallah` block. Earlier blocks in the same recording remain
+- Real `06-45-11Z` transcript alignment fits eight repetitions best (~91%
+  similarity against eight canonical reps). After the split plus blurred-start
+  extraction recovery, real WAV replay produces `hasbiyallahu-arshi=8` in one
+  block, with no `hasbunallah` block. Earlier blocks in the same recording remain
   custom salawat=3, tahlil=8, hawqala-aliy=5.
+- Candidate extraction must keep exact shifted-prefix seed bigrams (up to four
+  prefix chars) in addition to the one-substitution first-bigram seeds. Nawah can
+  drop an initial short word such as `حسبي`; without those seeds the needle is
+  never aligned even when the whole-rep edit distance is only 7/43. Shifted seeds
+  are recall hints only: alignment still starts at the true needle start and pays
+  the full deletion cost, so this does not loosen acceptance thresholds.
+- A high-confidence long-form match must combine with rhythmically adjacent
+  pending same-dhikr evidence instead of opening at count 1 and discarding the
+  earlier blurred rep. The k=1 exception is a hallucination gate, not permission
+  to erase valid repetition evidence.
+
+Blurred-start extraction validation (2026-11-28):
+- `swift test`: 206/206 passed.
+- Corpus `PIPELINE_OPENSET=1`: 33/33; `PIPELINE_OPENSET=0`: 33/33.
+- Latency remains median 0.77s, max 1.12-1.14s. Release extraction is
+  3.77ms per 400-char worst-case segment (235 candidates), still within the
+  single-digit-ms extraction contract though above the prior 2.5ms baseline.
+- Real `06-45-11Z` replay: `hasbiyallahu-arshi=8`, correct standalone label.
+- Controls unchanged: `01-52-59Z` remains exactly `tahlil-wahdahu=5`; the
+  `03-27-52Z` ultra-long composite replay remains `eval-extra-custom=2` with zero
+  component theft.
 
 Ultra-long closed-set frontier deferral facts (2026-11-27, do not regress):
 - `continuesIntoNextSegment` is explicit forced-cap-forward continuity: it is

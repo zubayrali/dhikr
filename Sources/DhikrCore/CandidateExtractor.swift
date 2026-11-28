@@ -47,12 +47,22 @@ public final class CandidateExtractor: Sendable {
     public static let minimumFormLength = 7
 
     let needles: [Needle]
-    /// first-bigram (both UTF-16 units packed) → needle indices starting with it
-    private let bigramIndex: [UInt32: [Int]]
+    /// first-bigram (both UTF-16 units packed) → needle indices starting with it.
+    private let firstBigramIndex: [UInt32: [Int]]
+    /// exact early-prefix bigrams after the needle start → needle indices. These
+    /// are recall seeds for a blurred or dropped initial short word (e.g. حسبي);
+    /// alignment still starts at the true needle start and pays for every missing
+    /// prefix character.
+    private let shiftedPrefixBigramIndex: [UInt32: [Int]]
+    /// Maximum prefix characters that may be skipped by seeding. This is a
+    /// pruning seed, not extra edit budget: alignment still starts at the true
+    /// needle start and pays for every missing prefix character.
+    private static let prefixSeedWindow = 4
 
     public init(adhkar: [Dhikr]) {
         var needles: [Needle] = []
-        var index: [UInt32: [Int]] = [:]
+        var firstIndex: [UInt32: [Int]] = [:]
+        var shiftedIndex: [UInt32: [Int]] = [:]
         for dhikr in adhkar {
             var seen = Set<String>()
             for form in dhikr.compactForms {
@@ -62,30 +72,38 @@ public final class CandidateExtractor: Sendable {
                 let budget = DhikrMatcher.maxDistance(forTargetLength: scalars.count)
                 let needle = Needle(scalars: scalars, dhikrId: dhikr.id, form: form, budget: budget)
                 if scalars.count >= 2 {
-                    let key = UInt32(scalars[0]) << 16 | UInt32(scalars[1])
-                    index[key, default: []].append(needles.count)
+                    let firstKey = UInt32(scalars[0]) << 16 | UInt32(scalars[1])
+                    firstIndex[firstKey, default: []].append(needles.count)
+                    let lastSeedOffset = min(CandidateExtractor.prefixSeedWindow, scalars.count - 2)
+                    for offset in 1...lastSeedOffset {
+                        let key = UInt32(scalars[offset]) << 16 | UInt32(scalars[offset + 1])
+                        shiftedIndex[key, default: []].append(needles.count)
+                    }
                 }
                 needles.append(needle)
             }
         }
         self.needles = needles
-        self.bigramIndex = index
+        self.firstBigramIndex = firstIndex
+        self.shiftedPrefixBigramIndex = shiftedIndex
     }
 
-    /// Resolve the needles whose first two chars are within one substitution
-    /// of a text bigram. The scan over the library bigram index happens ONCE
-    /// per distinct bigram per extract() call — repetitive recitation text has
-    /// few distinct bigrams, so resolution amortizes to a dictionary lookup per
-    /// position. Tolerating one mismatch keeps the filter correct under the
-    /// common single-blur case; deletion of the first char is recovered by the
-    /// scan at p+1.
+    /// Resolve needles seeded by a text bigram. First-bigram seeds tolerate one
+    /// substitution as before. Shifted prefix seeds are exact-only: they exist to
+    /// recover multi-character initial-word deletions, and blurring them too would
+    /// align most needles at most positions for little recall gain. Resolution is
+    /// memoized per distinct bigram, so repetitive recitation amortizes the scan.
     private func resolveNeedles(c0: UInt16, c1: UInt16) -> [Int] {
         var result: [Int] = []
         var seen = Set<Int>()
-        if let exact = bigramIndex[UInt32(c0) << 16 | UInt32(c1)] {
+        let exactKey = UInt32(c0) << 16 | UInt32(c1)
+        if let exact = firstBigramIndex[exactKey] {
             for i in exact where seen.insert(i).inserted { result.append(i) }
         }
-        for (key, indices) in bigramIndex {
+        if let shiftedExact = shiftedPrefixBigramIndex[exactKey] {
+            for i in shiftedExact where seen.insert(i).inserted { result.append(i) }
+        }
+        for (key, indices) in firstBigramIndex {
             let k0 = UInt16(truncatingIfNeeded: key >> 16)
             let k1 = UInt16(truncatingIfNeeded: key & 0xFFFF)
             let mismatches = (k0 == c0 ? 0 : 1) + (k1 == c1 ? 0 : 1)
