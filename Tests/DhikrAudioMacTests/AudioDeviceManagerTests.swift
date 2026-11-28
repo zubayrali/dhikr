@@ -1,5 +1,5 @@
 import XCTest
-@testable import DhikrCore
+@testable import DhikrAudioMac
 
 /// Live-hardware smoke tests for the device manager. These exercise real CoreAudio
 /// state on the machine running the tests — they verify enumeration, resolution,

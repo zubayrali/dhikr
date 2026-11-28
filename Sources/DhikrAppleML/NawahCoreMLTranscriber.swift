@@ -6,7 +6,7 @@ import DhikrCore
 /// Adapted from the proven eval pipeline (eval/nawah-coreml/swift-cli/main.swift) —
 /// segments arrive pre-cut to <=15s by the SpeechSegmenter, so no chunking here.
 /// All calls are serialized by the recognizer's inference chain; models are not thread-safe.
-final class NawahCoreMLTranscriber: SegmentTranscriber, @unchecked Sendable {
+public final class NawahCoreMLTranscriber: SegmentTranscriber, @unchecked Sendable {
 
     enum TranscriberError: Error, CustomStringConvertible {
         case modelsMissing(String)
@@ -37,7 +37,7 @@ final class NawahCoreMLTranscriber: SegmentTranscriber, @unchecked Sendable {
 
     static let windowSamples = 240240
 
-    init(modelsDir: URL) throws {
+    public init(modelsDir: URL) throws {
         func load(_ name: String) throws -> MLModel {
             let url = modelsDir.appendingPathComponent("\(name).mlmodelc")
             guard FileManager.default.fileExists(atPath: url.path) else {
@@ -77,12 +77,12 @@ final class NawahCoreMLTranscriber: SegmentTranscriber, @unchecked Sendable {
     }
 
     /// Default location: models inside the app bundle Resources.
-    static func bundled() throws -> NawahCoreMLTranscriber {
+    public static func bundled() throws -> NawahCoreMLTranscriber {
         let dir = Bundle.main.resourceURL!.appendingPathComponent("Models")
         return try NawahCoreMLTranscriber(modelsDir: dir)
     }
 
-    func transcribe(samples: [Float]) async throws -> String {
+    public func transcribe(samples: [Float]) async throws -> String {
         guard samples.count <= Self.windowSamples - 256 else {
             throw TranscriberError.segmentTooLong(samples.count)
         }

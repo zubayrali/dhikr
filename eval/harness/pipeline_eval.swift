@@ -5,7 +5,7 @@
 import Foundation
 import CoreML
 
-// compiled together with: Sources/DhikrCore/*.swift Sources/DhikrApp/NawahCoreMLTranscriber.swift eval/nawah-coreml/swift-cli/loadwav (inlined below)
+// compiled together with: Sources/DhikrCore/*.swift Sources/DhikrAppleML/*.swift eval/nawah-coreml/swift-cli/loadwav (inlined below)
 
 func loadWav16k(_ path: String) throws -> [Float] {
     let data = try Data(contentsOf: URL(fileURLWithPath: path))

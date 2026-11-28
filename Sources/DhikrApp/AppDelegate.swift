@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import DhikrCore
+import DhikrAppleML
 
 @MainActor final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem!

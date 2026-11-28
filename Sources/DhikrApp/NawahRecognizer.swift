@@ -1,6 +1,7 @@
 import Foundation
 import AVFoundation
 import DhikrCore
+import DhikrAudioMac
 
 /// The recognition backend: mic capture → frames → VAD → segmentation →
 /// transcription → transcript events. Inference runs serialized off the audio thread.

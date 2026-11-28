@@ -1,6 +1,9 @@
 #!/bin/bash
 # Full-corpus validation: every case in the manifest through the real pipeline.
 cd "$(dirname "$0")/../.."
+# Label-length gates use ${#var}; under a C/unset locale bash counts UTF-8 BYTES,
+# doubling Arabic lengths (36-char label measured 66 → false FAIL). Pin UTF-8.
+export LC_ALL=en_US.UTF-8
 BIN=.build/evalharness/pipeline_eval
 pass=0; fail=0
 for case in "subhanallah-x10 subhanallah 10" "alhamdulillah-x10 alhamdulillah 10" "allahuakbar-x10 allahuakbar 10" "subhanallah-fast-x15 subhanallah 15" "negative-news subhanallah 0" "istighfar-x10 istighfar 10" "salawat-x10 salawat 10"; do

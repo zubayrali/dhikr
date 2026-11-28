@@ -1,4 +1,4 @@
-# Dhikr — voice-first tasbih counter (macOS menu bar)
+# Dhikr — voice-first tasbih counter (macOS menu bar; iOS-ready shared core)
 
 ## Project status (MVP in progress)
 
@@ -9,16 +9,29 @@ core differentiator, auditable in the binary.
 
 ## Architecture
 
-Single SwiftPM package (no Xcode project), three layers:
-- `Sources/DhikrCore` — mostly pure logic, fully tested: normalization, positional fuzzy
-  matcher, session state machine, VAD segmenter, frame chunker, JSON store.
-  The pure-logic types have no AVFoundation/CoreML imports and are portable;
-  AudioCapture/AudioDeviceManager also live in this module but DO import
-  AVFoundation/CoreAudio (macOS-only) — a future port would split them out.
-- `Sources/DhikrApp` — macOS shell: menu bar (LSUIElement), NSPanel UI,
-  AudioCapture (AVCaptureSession, 16kHz mono float32), NawahRecognizer orchestrator,
-  feedback (haptics/sounds), reminders (UNUserNotificationCenter).
-- `Tests/DhikrCoreTests` — 70+ tests, all passing (count grows; run `swift test`).
+Single SwiftPM package (no Xcode project yet), declared for `.macOS(.v14)` and
+`.iOS(.v17)`. Layers, from most to least portable:
+- `Sources/DhikrCore` — pure Foundation logic, fully tested: normalization, positional
+  fuzzy matcher, session state machines, VAD segmenter, frame chunker, AGC, free-form
+  detection + open-set mining, JSON store, history analytics. NO AVFoundation/CoreAudio/
+  CoreML/AppKit imports — keep it that way; it is the code every future platform shares.
+- `Sources/DhikrAppleML` — CoreML backends shared by all Apple platforms:
+  `NawahCoreMLTranscriber` (SegmentTranscriber) and `SileroVAD` (VADScoring). Imports
+  only CoreML + Foundation + DhikrCore. `bundled()` resolves `Bundle.main` Resources/Models,
+  i.e. the host app's bundle.
+- `Sources/DhikrAudioMac` — macOS-only mic layer: `AudioCapture` (AVCaptureSession,
+  16kHz mono float32) and `AudioDeviceManager` (CoreAudio device/route listeners).
+  iOS needs its own AVAudioSession adapter instead; do not try to make this one
+  cross-platform (CoreAudio AudioObject APIs do not exist on iOS).
+- `Sources/DhikrApp` — macOS shell: menu bar (LSUIElement), NSPopover/NSWindow UI,
+  NawahRecognizer orchestrator, feedback (haptics/sounds), reminders
+  (UNUserNotificationCenter). Depends on all three libraries.
+- `Tests/DhikrCoreTests` (202) + `Tests/DhikrAudioMacTests` (4, live-hardware smoke
+  tests) — all passing; run `swift test`.
+
+The eval harness (`eval/harness/build.sh`) compiles `DhikrCore` + `DhikrAppleML`
+sources as one module by path, stripping `import DhikrCore`; if you add a target the
+harness needs, add its glob there.
 
 Recognition pipeline: mic → 512-sample frames → AutomaticGainControl → Silero VAD
 score → SpeechSegmenter (3-frame start, 800ms hangover, 300ms pre-roll, 250ms min,
@@ -39,6 +52,10 @@ session recordings store so replay executes the same full pipeline.
   but user pivoted to Swift-native MVP-first ("prove the concept for myself first").
   If the PoC succeeds, the multiplatform question reopens — DhikrCore is written
   to be portable pure-Swift logic in the meantime.
+- **Module split for portability (user-approved 2026-11-28)**: audio moved out of
+  DhikrCore into `DhikrAudioMac`; the CoreML backends moved out of DhikrApp into
+  `DhikrAppleML`; `.iOS(.v17)` added to the package. Pure file moves + `public` on the
+  ML types' API — no logic changed. See "Platform porting" below.
 - Matcher design: sequential positional scanning, fixed-start Sellers alignment,
   length-aware thresholds. Sabbih's normalization table exactly. Salawat variants
   canonicalize to one dhikr id.
@@ -51,7 +68,49 @@ swift test          # all tests must pass
 ./build.sh          # produces Dhikr.app (universal arm64+x86_64, LSUIElement), signed with the
                     # stable self-signed "Dhikr Development" identity
 ./build.sh run      # build + launch in menu bar
+
+# iOS portability guard: the shared libraries must keep compiling for iOS.
+xcodebuild build -scheme DhikrCore    -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO
+xcodebuild build -scheme DhikrAppleML -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO
 ```
+
+Do NOT build the whole-package scheme (`Dhikr-Package`) for iOS: it includes
+`DhikrAudioMac` and the macOS shell, which are macOS-only by design.
+
+## Platform porting (research + spike, 2026-11-28)
+
+Approach: "shared core, native shells" (ports and adapters). Shared Swift logic in one
+monorepo; each platform gets its own thin shell + audio adapter.
+
+Measured (spike, 2026-11-28): `DhikrCore` and `DhikrAppleML` compile for iOS device and
+iOS Simulator with zero errors and zero code changes beyond the module split; the 202
+core tests also compile for the iOS Simulator (`build-for-testing`). The tests have NOT
+yet been executed on iOS — this Mac had no iOS Simulator runtime installed
+(`xcodebuild -downloadPlatform iOS` fetches it). Not yet measured on device: memory
+with the ~121MB fp16 Nawah encoder, ANE latency, background-recording behaviour.
+
+What an iOS app needs (not built yet):
+- A thin Xcode project (or XcodeGen/Tuist) under e.g. `Apps/iOS/` depending on the
+  local package products `DhikrCore` + `DhikrAppleML`. SwiftPM alone cannot produce
+  an iOS .app. Bundle the same `.mlmodelc` files into the app's `Resources/Models`.
+- `DhikrAudioIOS`: AVAudioSession (record category, route-change notifications)
+  feeding the same 16kHz mono float32 frames. iOS owns Bluetooth routing, so the
+  macOS device-listener/throttle machinery does not port and should not be copied.
+- `UIBackgroundModes: audio` if sessions continue with the screen locked (App Review
+  scrutiny; orange mic indicator). Natural iOS surfaces: Live Activity for the count,
+  App Intents (Action button / Siri "start dhikr"), widgets for streaks.
+- A paid Apple Developer account for device/App Store signing; the self-signed
+  "Dhikr Development" cert pattern is macOS-only.
+
+Beyond Apple (decision deferred until needed): browsers have no CoreML — a web app or
+extension would run the original ONNX models (`eval/nawah-coreml/models/onnx-repo`,
+Silero ONNX) via ONNX Runtime Web, capture audio via an AudioWorklet (Chrome MV3:
+offscreen document or side panel, not the service worker), and either compile
+DhikrCore to Wasm (spike that first) or reimplement it in TypeScript against shared
+corpus fixtures. LICENSING GATE: a web build makes the Nawah weights downloadable;
+confirm the author's permission covers that before any web/extension work (NOTICE:
+do not redistribute weights separately). Android: Swift Android SDK / Skip, or a
+rewrite — the Rust+UniFFI question reopens here.
 
 ## Hard-won: SwiftPM linked SDK trap (do not regress)
 
@@ -95,6 +154,9 @@ media pause/duck — that's physics, unavoidable; a LOOP of it is the bug.
 
 eval/harness/build.sh builds pipeline_eval (core+transcriber as one module);
 eval/harness/run-corpus.sh validates the synthetic corpus plus the -54dB quiet regression — must stay 8/8.
+(The script pins `LC_ALL=en_US.UTF-8`: Arabic label-length gates use bash `${#var}`,
+which counts UTF-8 bytes under a C/unset locale — a background shell once produced a
+false `runon-clean-x10` FAIL at "len=66" for a correct 36-char label.)
 Real accuracy work: replay session recordings
 (~/Library/Application Support/Dhikr/recordings/*.wav) through
 ./.build/evalharness/pipeline_eval <wav> <dhikrId> and compare COUNT vs actual.
@@ -550,7 +612,9 @@ https://github.com/Beingpax/VoiceInk.git, key file Infrastructure/Audio/Devices/
 ## UI rewrite (phased, user-specified 2026-11-26 — authoritative scope)
 
 **Invariant: do not modify** `DhikrCore`, `NawahRecognizer`, `NawahCoreMLTranscriber`,
-`SileroVAD`, `AudioCapture`, the 98 tests or 20 corpus gates. The ONLY core addition
+`SileroVAD`, `AudioCapture`, the 98 tests or 20 corpus gates. (Paths since moved:
+the ML files now live in `Sources/DhikrAppleML`, AudioCapture/AudioDeviceManager in
+`Sources/DhikrAudioMac` — the invariant follows the code, not the folder.) The ONLY core addition
 permitted (Phase 3): read-only `DhikrStore.dayLogs(in:)` + pure unit-tested
 `HistoryAnalytics` struct. Verified after Phase 1: 98/98 tests, 20/20 corpus gates,
 `./build.sh` signed universal build — keep it that way after every phase.

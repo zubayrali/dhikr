@@ -9,7 +9,7 @@ import DhikrCore
 /// a 576-sample input consisting of the previous 64 samples of context plus the
 /// new frame. The recurrent state is one tensor [2,1,128] = (h,c), threaded
 /// through every call. Both context and state must reset at session boundaries.
-final class SileroVAD: VADScoring, @unchecked Sendable {
+public final class SileroVAD: VADScoring, @unchecked Sendable {
 
     enum SileroVADError: Error, CustomStringConvertible {
         case modelMissing(String)
@@ -37,7 +37,7 @@ final class SileroVAD: VADScoring, @unchecked Sendable {
     private var state = [Float](repeating: 0, count: SileroVAD.stateElementCount)
     private var didLogPredictionError = false
 
-    init(modelURL: URL) throws {
+    public init(modelURL: URL) throws {
         guard FileManager.default.fileExists(atPath: modelURL.path) else {
             throw SileroVADError.modelMissing(modelURL.path)
         }
@@ -54,11 +54,11 @@ final class SileroVAD: VADScoring, @unchecked Sendable {
         ])
     }
 
-    convenience init(modelsDir: URL) throws {
+    public convenience init(modelsDir: URL) throws {
         try self.init(modelURL: modelsDir.appendingPathComponent("SileroVAD.mlmodelc"))
     }
 
-    static func bundled() throws -> SileroVAD {
+    public static func bundled() throws -> SileroVAD {
         guard let resources = Bundle.main.resourceURL else {
             throw SileroVADError.modelMissing("app bundle resources")
         }
@@ -67,7 +67,7 @@ final class SileroVAD: VADScoring, @unchecked Sendable {
 
     /// Streaming state is session-scoped. Without this reset, the tail end of
     /// one recitation leaks into the first frames of the next session.
-    func reset() {
+    public func reset() {
         context.withUnsafeMutableBufferPointer { $0.update(repeating: 0) }
         state.withUnsafeMutableBufferPointer { $0.update(repeating: 0) }
     }
@@ -75,7 +75,7 @@ final class SileroVAD: VADScoring, @unchecked Sendable {
     /// Score one 512-sample frame. The protocol fixes the frame size; short input
     /// is zero-padded rather than treated as a programmer fatal error because a
     /// partial flush must never take down live capture.
-    func score(frame: [Float]) -> Float {
+    public func score(frame: [Float]) -> Float {
         let inputPointer = floatPointer(inputArray)
 
         for i in 0..<Self.contextSamples {

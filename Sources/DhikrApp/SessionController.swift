@@ -1,6 +1,7 @@
 import Foundation
 import AppKit
 import DhikrCore
+import DhikrAudioMac
 
 /// Owns the session engine + recognizer wiring + persistence. The view layer observes this.
 @MainActor
