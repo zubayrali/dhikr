@@ -146,6 +146,95 @@ public final class CandidateExtractor: Sendable {
         return candidates
     }
 
+    public struct FrontierHypothesis: Equatable, Sendable {
+        public let start: Int
+        public let end: Int
+        public let dhikrId: String
+        public let form: String
+        public let prefixLength: Int
+        public let dist: Int
+        public let sim: Double
+
+        public init(start: Int, end: Int, dhikrId: String, form: String, prefixLength: Int, dist: Int, sim: Double) {
+            self.start = start
+            self.end = end
+            self.dhikrId = dhikrId
+            self.form = form
+            self.prefixLength = prefixLength
+            self.dist = dist
+            self.sim = sim
+        }
+    }
+
+    public func extractFrontierPrefixes(
+        compactTranscript text: [UInt16],
+        minimumFormLength: Int = 28,
+        minimumSimilarity: Double = 0.82
+    ) -> [FrontierHypothesis] {
+        let n = text.count
+        guard n > 0, !needles.isEmpty else { return [] }
+        var hypotheses: [FrontierHypothesis] = []
+        var bigramMemo: [UInt32: [Int]] = [:]
+        for p in 0..<max(0, n - 1) {
+            let remaining = n - p
+            let key = UInt32(text[p]) << 16 | UInt32(text[p + 1])
+            let indices: [Int]
+            if let memo = bigramMemo[key] {
+                indices = memo
+            } else {
+                let resolved = resolveNeedles(c0: text[p], c1: text[p + 1])
+                bigramMemo[key] = resolved
+                indices = resolved
+            }
+            for ni in indices {
+                let needle = needles[ni]
+                let m = needle.scalars.count
+                guard m >= minimumFormLength, remaining < m else { continue }
+                let minimumEvidence = max(18, Int((Double(m) * 0.35).rounded(.up)))
+                guard remaining >= minimumEvidence else { continue }
+                let prefixLength = remaining
+                let standardBudget = DhikrMatcher.maxDistance(forTargetLength: prefixLength)
+                let similarityBudget = max(2, Int((Double(prefixLength) * (1.0 - minimumSimilarity)).rounded(.down)))
+                let budget = min(standardBudget, similarityBudget)
+                let prefix = Array(needle.scalars.prefix(prefixLength))
+                let dist = CandidateExtractor.alignWhole(
+                    text: text,
+                    textStart: p,
+                    textLength: remaining,
+                    needle: prefix
+                )
+                guard dist <= budget else { continue }
+                hypotheses.append(FrontierHypothesis(
+                    start: p,
+                    end: n,
+                    dhikrId: needle.dhikrId,
+                    form: needle.form,
+                    prefixLength: prefixLength,
+                    dist: dist,
+                    sim: 1.0 - Double(dist) / Double(prefixLength)
+                ))
+            }
+        }
+        return hypotheses
+    }
+
+    static func alignWhole(text: [UInt16], textStart: Int, textLength: Int, needle: [UInt16]) -> Int {
+        let m = needle.count
+        guard textLength > 0 else { return m }
+        guard m > 0 else { return textLength }
+        var prev = [Int](0...m)
+        var cur = [Int](repeating: 0, count: m + 1)
+        for i in 1...textLength {
+            cur[0] = i
+            for j in 1...m {
+                let cost = text[textStart + i - 1] == needle[j - 1] ? 0 : 1
+                cur[j] = min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + cost)
+            }
+            swap(&prev, &cur)
+        }
+        return prev[m]
+    }
+
     /// Fixed-start, free-end edit alignment over UTF-16 with early abandonment.
     /// Same recurrence and semantics as DhikrMatcher.alignAtStart (the guided-mode
     /// oracle), plus: if an entire DP row exceeds budget the alignment dies —

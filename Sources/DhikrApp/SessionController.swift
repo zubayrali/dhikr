@@ -71,6 +71,8 @@ final class SessionController: ObservableObject {
     /// segment ids explicitly created by forced-cap rebases in the current
     /// recognition session; never time-inferred
     private var forcedCapContinuationSegmentIDs = Set<Int>()
+    private var forcedCapPrefixSegmentIDs = Set<Int>()
+    private var recognitionOpenSegmentID: Int?
     /// volatile rep count of the active dhikr in the current open segment —
     /// display-only, never opens or switches blocks
     private var freeformVolatileReps = 0
@@ -345,6 +347,8 @@ final class SessionController: ObservableObject {
         guard let recognizer else { listening = false; return }
         eventTask?.cancel()
         forcedCapContinuationSegmentIDs.removeAll()
+        forcedCapPrefixSegmentIDs.removeAll()
+        recognitionOpenSegmentID = nil
         sessionToken += 1
         let token = sessionToken
         eventTask = Task { [weak self] in
@@ -402,8 +406,13 @@ final class SessionController: ObservableObject {
         case .transcript(let text, segmentID: let segmentID):
             lastTranscript = text
             let continuesPreviousSegment = forcedCapContinuationSegmentIDs.remove(segmentID) != nil
+            let continuesIntoNextSegment = forcedCapPrefixSegmentIDs.remove(segmentID) != nil
             if freeformPipeline != nil {
-                handleFreeformTranscript(text, continuesPreviousSegment: continuesPreviousSegment)
+                handleFreeformTranscript(
+                    text,
+                    continuesPreviousSegment: continuesPreviousSegment,
+                    continuesIntoNextSegment: continuesIntoNextSegment
+                )
                 return
             }
             guard let events = engine?.ingestTranscript(text + " ") else { return }
@@ -443,10 +452,16 @@ final class SessionController: ObservableObject {
             }
 
         case .speechStarted(segmentID: let segmentID):
+            recognitionOpenSegmentID = segmentID
             countOverlay.beginSegment(segmentID)
         case .speechEnded(segmentID: let segmentID):
+            if recognitionOpenSegmentID == segmentID { recognitionOpenSegmentID = nil }
             countOverlay.endSegment(segmentID)
         case .segmentRebased(segmentID: let segmentID):
+            if let closedSegmentID = recognitionOpenSegmentID {
+                forcedCapPrefixSegmentIDs.insert(closedSegmentID)
+            }
+            recognitionOpenSegmentID = segmentID
             forcedCapContinuationSegmentIDs.insert(segmentID)
             countOverlay.rebaseSegment(segmentID)
         case .error(let msg):
@@ -485,12 +500,17 @@ final class SessionController: ObservableObject {
 
     /// Final transcript → pipeline decode/mine/engine ingest. All deterministic;
     /// the engine is the only committed-count authority.
-    private func handleFreeformTranscript(_ text: String, continuesPreviousSegment: Bool) {
+    private func handleFreeformTranscript(
+        _ text: String,
+        continuesPreviousSegment: Bool,
+        continuesIntoNextSegment: Bool
+    ) {
         guard let pipeline = freeformPipeline else { return }
         let result = pipeline.ingestFinal(
             text: text,
             at: Date().timeIntervalSince1970,
-            continuesPreviousSegment: continuesPreviousSegment
+            continuesPreviousSegment: continuesPreviousSegment,
+            continuesIntoNextSegment: continuesIntoNextSegment
         )
         if result.decodedPath.isEmpty, result.newlyDiscovered == nil,
            !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -769,6 +789,8 @@ final class SessionController: ObservableObject {
         engine = nil
         freeformPipeline = nil
         forcedCapContinuationSegmentIDs.removeAll()
+        forcedCapPrefixSegmentIDs.removeAll()
+        recognitionOpenSegmentID = nil
         freeformVolatileReps = 0
         freeform = nil
         countOverlay.reset(step: 0, committedCount: 0)

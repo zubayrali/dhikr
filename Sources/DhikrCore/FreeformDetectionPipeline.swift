@@ -41,6 +41,7 @@ public final class FreeformDetectionPipeline {
     private var cumulativeCompactChars = 0
     private var ingestedIntervals: [(dhikrId: String, range: Range<Int>, committed: Bool)] = []
     private let stitchCarryoverCompactChars = 120
+    private let frontierDeferralMinimumFormLength = 81
     private var discoveryBirthCompacts: [String: [String]] = [:]
 
     /// Decode evidence that already became committed session evidence. Rolling
@@ -106,12 +107,21 @@ public final class FreeformDetectionPipeline {
         rebuildNeedles()
     }
 
-    public func ingestFinal(text: String, at time: TimeInterval, continuesPreviousSegment: Bool = false) -> IngestResult {
+    public func ingestFinal(
+        text: String,
+        at time: TimeInterval,
+        continuesPreviousSegment: Bool = false,
+        continuesIntoNextSegment: Bool = false
+    ) -> IngestResult {
         if !continuesPreviousSegment { resetStitchingState() }
         let norm = ArabicNormalize.normalize(text)
         let compact = ArabicNormalize.compact(text)
         let scalars = Array(compact.utf16)
-        let finalDecode = decodeFinal(scalars: scalars)
+        let finalDecode = applyingFrontierDeferral(
+            decodeFinal(scalars: scalars),
+            scalars: scalars,
+            continuesIntoNextSegment: continuesIntoNextSegment
+        )
         let path = finalDecode.ingestPath
         let coveredChars = finalDecode.coverageRanges.reduce(0) { $0 + max(0, $1.upperBound - $1.lowerBound) }
         let coverage = scalars.count > 0 ? Double(coveredChars) / Double(scalars.count) : 0
@@ -385,6 +395,46 @@ public final class FreeformDetectionPipeline {
 
     public func isDiscovered(_ dhikrId: String) -> Bool {
         discoveredAdhkar[dhikrId] != nil
+    }
+
+    private func applyingFrontierDeferral(
+        _ decode: FinalDecode,
+        scalars: [UInt16],
+        continuesIntoNextSegment: Bool
+    ) -> FinalDecode {
+        guard continuesIntoNextSegment, !decode.ingestPath.isEmpty else { return decode }
+        let windowScalars = stitchTail + scalars
+        let windowBase = cumulativeCompactChars - stitchTail.count
+        let hypotheses = extractor.extractFrontierPrefixes(
+            compactTranscript: windowScalars,
+            minimumFormLength: frontierDeferralMinimumFormLength
+        )
+        guard !hypotheses.isEmpty else { return decode }
+        var result = decode
+        result.ingestPath = []
+        result.fullyWithinSegment = []
+        result.globalRanges = []
+        for (index, interval) in decode.ingestPath.enumerated() {
+            guard index < decode.globalRanges.count else { continue }
+            let globalRange = decode.globalRanges[index]
+            let intervalLength = max(1, globalRange.count)
+            let deferred = hypotheses.contains { hypothesis in
+                guard hypothesis.dhikrId != interval.dhikrId,
+                      hypothesis.form.count > interval.form.count else { return false }
+                let hypothesisRange = (windowBase + hypothesis.start)..<(windowBase + hypothesis.end)
+                let overlap = min(globalRange.upperBound, hypothesisRange.upperBound) - max(globalRange.lowerBound, hypothesisRange.lowerBound)
+                return overlap > 0 && Double(overlap) / Double(intervalLength) >= 0.5
+            }
+            guard !deferred else { continue }
+            result.ingestPath.append(interval)
+            if index < decode.fullyWithinSegment.count {
+                result.fullyWithinSegment.append(decode.fullyWithinSegment[index])
+            }
+            if index < decode.globalRanges.count {
+                result.globalRanges.append(decode.globalRanges[index])
+            }
+        }
+        return result
     }
 
     private func decodeFinal(scalars: [UInt16]) -> FinalDecode {

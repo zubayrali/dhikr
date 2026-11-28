@@ -473,17 +473,24 @@ final class FreeformDetectionTests: XCTestCase {
 
     func testClosedSetLongDhikrStitchesAcrossForcedCapAndOpensAcrossFourteenSecondInterval() {
         let pipeline = FreeformDetectionPipeline(libraryAdhkar: DhikrLibrary.builtinAdhkar)
-        let segments: [(String, TimeInterval, Bool)] = [
-            ("لا إلا الله وحده لا شريك لا اله الملك وأنا والحمد فهو على كل شهر قدير لا إله إلا الله وحده لا شري", 15.21, false),
-            ("فعلا له الملك الحمد وهو على كل شيء قدر لا اله الا الله وحده لا جريك لا", 28.13, true),
-            ("لا بالملك على بالحمد وهو على كل شيء من قليل لا اله الا الله لا جريم ولا لا بالمايك ولا الهام", 39.14, true),
+        let segments: [(String, TimeInterval, Bool, Bool)] = [
+            ("لا إلا الله وحده لا شريك لا اله الملك وأنا والحمد فهو على كل شهر قدير لا إله إلا الله وحده لا شري", 15.21, false, true),
+            ("فعلا له الملك الحمد وهو على كل شيء قدر لا اله الا الله وحده لا جريك لا", 28.13, true, true),
+            ("لا بالملك على بالحمد وهو على كل شيء من قليل لا اله الا الله لا جريم ولا لا بالمايك ولا الهام", 39.14, true, false),
         ]
-        for (text, t, cont) in segments {
-            _ = pipeline.ingestFinal(text: text, at: t, continuesPreviousSegment: cont)
+        var trace: [String] = []
+        for (text, t, cont, intoNext) in segments {
+            let result = pipeline.ingestFinal(
+                text: text,
+                at: t,
+                continuesPreviousSegment: cont,
+                continuesIntoNextSegment: intoNext
+            )
+            trace.append("\(t): " + result.decodedPath.map { "\($0.dhikrId)[\($0.start)-\($0.end)] sim\($0.sim)" }.joined(separator: " "))
         }
 
         XCTAssertEqual(pipeline.engine.totalsByDhikr["tahlil-wahdahu"] ?? 0, 4,
-                       "closed-set long adhkar must stitch across explicit forced caps, bridge 14s forced-cap intervals, and absorb trailing prefix blur")
+                       "closed-set long adhkar must stitch across explicit forced caps, bridge 14s forced-cap intervals, and absorb trailing prefix blur\n" + trace.joined(separator: "\n"))
         XCTAssertTrue(pipeline.discoveredAdhkar.isEmpty)
     }
 
@@ -557,6 +564,94 @@ final class FreeformDetectionTests: XCTestCase {
 
         XCTAssertEqual(pipeline.engine.totalsByDhikr["tahlil-wahdahu"] ?? 0, 5,
                        "the 01-52-59 replay contains five actual tahlil-wahdahu repetitions; close prefix fragments must not multiply into extra absorbed reps")
+    }
+
+    func testCompositeDuaTasbihNeedleDecodesAcrossConcatenatedForcedCapText() {
+        let composite = Dhikr(
+            id: "eval-composite",
+            arabic: "اللهم اغفر لي اللهم وارزقني اللهم وانصرني على من ظلمني سبحان الله والحمد لله ولا إله إلا الله والله أكبر ولا حول ولا قوة إلا بالله العلي العظيم",
+            transliteration: "",
+            defaultTarget: 100,
+            origin: .custom
+        )
+        let text = "اللهم اغفر لي اللهم ارزقني اللهم اغفرني على من ظلمني سبحان الله والحمد لله ولا اله الا الله اكبر ولا عول ولا قوه الا بالله العالم العظيم"
+        let candidates = extract(text, adhkar: DhikrLibrary.builtinAdhkar + [composite])
+        let longCandidates = candidates.filter { $0.dhikrId == composite.id }
+        XCTAssertFalse(longCandidates.isEmpty, "116-char composite should extract from 110-char blurred forced-cap text")
+        let path = decodePath(text, adhkar: DhikrLibrary.builtinAdhkar + [composite])
+        XCTAssertEqual(path.first?.dhikrId, composite.id)
+    }
+
+    func testCompositeDuaTasbihCountsBothRepsAcrossForcedCapReplay() {
+        let composite = Dhikr(
+            id: "eval-composite",
+            arabic: "اللهم اغفر لي اللهم وارزقني اللهم وانصرني على من ظلمني سبحان الله والحمد لله ولا إله إلا الله والله أكبر ولا حول ولا قوة إلا بالله العلي العظيم",
+            transliteration: "",
+            defaultTarget: 100,
+            origin: .custom
+        )
+        let pipeline = FreeformDetectionPipeline(libraryAdhkar: DhikrLibrary.builtinAdhkar + [composite])
+        let segments: [(String, TimeInterval, Bool, Bool)] = [
+            ("اللهم اغفر لي اللهم ارزقني اللهم اغفرني على من ظلمني سبحان الله والحمد لله", 14.34, false, true),
+            ("ولا اله الا الله اكبر ولا عول ولا قوه الا بالله العالم العظيم", 25.57, true, true),
+            ("اللهم اغفر لي واللهم ارزقني اللهم وانصرني على من ظلمني سبحان الله والحمد لله", 36.58, true, true),
+            ("اله الا الله والله اكبر ولا عول ولا قوه الا بالله العلي العظيم", 45.51, true, false),
+        ]
+        var trace: [String] = []
+        for (text, t, cont, intoNext) in segments {
+            let result = pipeline.ingestFinal(
+                text: text,
+                at: t,
+                continuesPreviousSegment: cont,
+                continuesIntoNextSegment: intoNext
+            )
+            trace.append("\(t): " + result.decodedPath.map { "\($0.dhikrId)[\($0.start)-\($0.end)] sim\($0.sim)" }.joined(separator: " "))
+        }
+        XCTAssertEqual(pipeline.engine.totalsByDhikr[composite.id] ?? 0, 2, trace.joined(separator: "\n"))
+        XCTAssertNil(pipeline.engine.totalsByDhikr["rabbi-ghfirli"], trace.joined(separator: "\n"))
+    }
+
+    func testCompositeDuaTasbihFrontierCanStartInCarryoverSegment() {
+        let composite = Dhikr(
+            id: "eval-composite",
+            arabic: "اللهم اغفر لي اللهم وارزقني اللهم وانصرني على من ظلمني سبحان الله والحمد لله ولا إله إلا الله والله أكبر ولا حول ولا قوة إلا بالله العلي العظيم",
+            transliteration: "",
+            defaultTarget: 100,
+            origin: .custom
+        )
+        let pipeline = FreeformDetectionPipeline(libraryAdhkar: DhikrLibrary.builtinAdhkar + [composite])
+        let segments: [(String, TimeInterval, Bool, Bool)] = [
+            ("حديث عادي جدا اللهم اغفر لي", 14.34, false, true),
+            ("اللهم وارزقني اللهم اغفرني على من ظلمني سبحان الله والحمد لله", 25.57, true, true),
+            ("ولا إله إلا الله والله أكبر ولا حول ولا قوة إلا بالله العلي العظيم", 36.58, true, false),
+        ]
+        var trace: [String] = []
+        for (text, t, cont, intoNext) in segments {
+            let result = pipeline.ingestFinal(
+                text: text,
+                at: t,
+                continuesPreviousSegment: cont,
+                continuesIntoNextSegment: intoNext
+            )
+            trace.append("\(t): " + result.decodedPath.map { "\($0.dhikrId)[\($0.start)-\($0.end)] sim\($0.sim)" }.joined(separator: " "))
+        }
+        XCTAssertEqual(pipeline.engine.totalsByDhikr[composite.id] ?? 0, 1, trace.joined(separator: "\n"))
+        XCTAssertNil(pipeline.engine.totalsByDhikr["rabbi-ghfirli"], trace.joined(separator: "\n"))
+    }
+
+    func testRepeatedBarePrefixDoesNotProduceCompositeFrontierDeferral() {
+        let composite = Dhikr(
+            id: "eval-composite",
+            arabic: "اللهم اغفر لي اللهم وارزقني اللهم وانصرني على من ظلمني سبحان الله والحمد لله ولا إله إلا الله والله أكبر ولا حول ولا قوة إلا بالله العلي العظيم",
+            transliteration: "",
+            defaultTarget: 100,
+            origin: .custom
+        )
+        let extractor = CandidateExtractor(adhkar: DhikrLibrary.builtinAdhkar + [composite])
+        let bare = ArabicNormalize.compact("اللهم اغفر لي")
+        let repeated = Array(repeating: bare, count: 5).joined()
+        let hypotheses = extractor.extractFrontierPrefixes(compactTranscript: Array(repeated.utf16))
+        XCTAssertFalse(hypotheses.contains { $0.dhikrId == composite.id })
     }
 
     func testSavedCustomLongIstighfarStitchesAcrossForcedCapReplay() {

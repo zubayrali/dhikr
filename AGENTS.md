@@ -400,6 +400,38 @@ Measured forced-cap remediation evidence (2026-11-27):
 - Final `./build.sh`: green; both universal slices verified minos 14.0 / sdk
   27.2 and the stable `Dhikr Development` signature.
 
+Ultra-long closed-set frontier deferral facts (2026-11-27, do not regress):
+- `continuesIntoNextSegment` is explicit forced-cap-forward continuity: it is
+  true only for the segment closed by a `segmentRebased`, never time-inferred.
+  SessionController tracks the open segment id across rebases; the harness uses
+  segmenter output ordering. This is distinct from `continuesPreviousSegment`.
+- Closed-set needles longer than 80 compact chars can span several forced-cap
+  segments and may contain repeated library components. When strong whole-prefix
+  evidence for such an ultra-long needle reaches the stitched window frontier,
+  overlapping shorter component intervals are deferred rather than committed
+  prematurely. Deferral is not a count and does not stitch across ordinary
+  speech-ended gaps; the continuation re-decodes the retained text and either
+  completes the long unit or allows normal evidence resolution.
+- Do not lower this frontier-deferral length floor into ordinary library-length
+  adhkar. For tahlil-length forms, blurred atomic-prefix fragments are valid
+  active-block hysteresis evidence; starving them regresses validated counts.
+- `PIPELINE_EXTRA_DHIKR_ARABIC` is a replay-only harness injection for measuring
+  a hypothetical custom needle. It does not mutate `user-library.json`, and the
+  corpus remains deterministic because it defaults to builtin adhkar.
+- This is a closed-set/manual-custom workaround only. Open-set discovery remains
+  capped below the size of the measured composite dua+tasbih unit; automatic
+  compound-sequence discovery is still separate future work.
+
+Measured ultra-long closed-set evidence (2026-11-27):
+- Final `swift test`: 203/203 passing.
+- Final corpus: 33/33 with `PIPELINE_OPENSET=1` and 33/33 with
+  `PIPELINE_OPENSET=0`; latency stayed median 0.77s, max 1.11s.
+- Real `03-27-52Z` replay with the exact 116-compact-char composite needle:
+  one `eval-extra-custom` block, count 2/2, zero `rabbi-ghfirli`, `baqiyat`, or
+  `hawqala-aliy` theft. The same result holds with `PIPELINE_USER_LIBRARY=1`.
+- Regression controls remain unchanged: `01-52-59Z` counts exactly 5/5
+  `tahlil-wahdahu`; `00-59-32Z` counts `tahlil-wahdahu=14`.
+
 Measured Phase 5 evidence (2026-11-27):
 - Final `swift test`: 158/158 passing. Phase 4 added eight persistence and
   restore/rehydrate tests over the Phase 3 baseline of 147; three later tests

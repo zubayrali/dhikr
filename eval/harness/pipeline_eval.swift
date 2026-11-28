@@ -177,6 +177,7 @@ func printFreeformSummary(
         let partialMinimumSnapshotSamples = 16000
         var lastEmittedSegmentID: Int?
         var continuationSegmentIDs = Set<Int>()
+        var forcedCapPrefixSegmentIDs = Set<Int>()
 
         func handleSegmenterOutput(_ output: SpeechSegmenter.Output, at time: Double) async throws {
             switch output {
@@ -186,7 +187,10 @@ func printFreeformSummary(
                 appendEvent(time, .speechEnded, segmentID: segmentID)
                 lastEmittedSegmentID = nil
             case .segmentRebased(segmentID: let segmentID):
-                if lastEmittedSegmentID != nil { continuationSegmentIDs.insert(segmentID) }
+                if let closedSegmentID = lastEmittedSegmentID {
+                    continuationSegmentIDs.insert(segmentID)
+                    forcedCapPrefixSegmentIDs.insert(closedSegmentID)
+                }
                 appendEvent(time, .segmentRebased, segmentID: segmentID)
             case .segment(let segmentSamples, segmentID: let segmentID):
                 lastEmittedSegmentID = segmentID
@@ -231,9 +235,19 @@ func printFreeformSummary(
         // Corpus expectations must not depend on the operator's mutable custom
         // library. PIPELINE_USER_LIBRARY=1 is an explicit opt-in for replaying
         // real sessions exactly as production saw them; it stays off in corpus gates.
-        let detectionAdhkar = includeUserLibrary
+        var detectionAdhkar = includeUserLibrary
             ? DhikrLibrary.builtinAdhkar + DhikrStore().loadUserLibrary().customAdhkar
             : DhikrLibrary.builtinAdhkar
+        if let extraArabic = environment["PIPELINE_EXTRA_DHIKR_ARABIC"]?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !extraArabic.isEmpty {
+            detectionAdhkar.append(Dhikr(
+                id: "eval-extra-custom",
+                arabic: extraArabic,
+                transliteration: "eval-extra-custom",
+                defaultTarget: 100,
+                origin: .custom
+            ))
+        }
         let ffPipeline: FreeformDetectionPipeline? = freeformMode
             ? FreeformDetectionPipeline(libraryAdhkar: detectionAdhkar, openSetEnabled: openSetEnabled)
             : nil
@@ -274,7 +288,8 @@ func printFreeformSummary(
                     let result = ffPipeline.ingestFinal(
                         text: event.text,
                         at: event.time,
-                        continuesPreviousSegment: continuationSegmentIDs.contains(event.segmentID)
+                        continuesPreviousSegment: continuationSegmentIDs.contains(event.segmentID),
+                        continuesIntoNextSegment: forcedCapPrefixSegmentIDs.remove(event.segmentID) != nil
                     )
                     if !result.decodedPath.isEmpty {
                         print("  → decode at \(String(format: "%.2f", event.time))s: \(result.decodedPath.map { "\($0.dhikrId)[\($0.start)-\($0.end)]" }.joined(separator: " "))")
