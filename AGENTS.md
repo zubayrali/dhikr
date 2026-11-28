@@ -72,10 +72,16 @@ swift test          # all tests must pass
 # iOS portability guard: the shared libraries must keep compiling for iOS.
 xcodebuild build -scheme DhikrCore    -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO
 xcodebuild build -scheme DhikrAppleML -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO
+# Run the 202 core tests on iOS (any installed iPhone simulator name works):
+xcodebuild test  -scheme DhikrCore -destination 'platform=iOS Simulator,name=iPhone 18 Pro' CODE_SIGNING_ALLOWED=NO
 ```
 
-Do NOT build the whole-package scheme (`Dhikr-Package`) for iOS: it includes
-`DhikrAudioMac` and the macOS shell, which are macOS-only by design.
+Do NOT build or test the whole-package scheme (`Dhikr-Package`) for iOS, not even with
+`-only-testing`: it still builds `DhikrAudioMac` and the macOS shell (verified: CoreAudio
+"cannot find AudioObjectPropertyAddress" errors). The committed shared scheme
+`.swiftpm/xcode/xcshareddata/xcschemes/DhikrCore.xcscheme` exists solely to give
+`DhikrCore` a test action (Xcode's auto-generated library scheme has none). SwiftPM's
+`swift test` ignores it.
 
 ## Platform porting (research + spike, 2026-11-28)
 
@@ -83,11 +89,11 @@ Approach: "shared core, native shells" (ports and adapters). Shared Swift logic 
 monorepo; each platform gets its own thin shell + audio adapter.
 
 Measured (spike, 2026-11-28): `DhikrCore` and `DhikrAppleML` compile for iOS device and
-iOS Simulator with zero errors and zero code changes beyond the module split; the 202
-core tests also compile for the iOS Simulator (`build-for-testing`). The tests have NOT
-yet been executed on iOS — this Mac had no iOS Simulator runtime installed
-(`xcodebuild -downloadPlatform iOS` fetches it). Not yet measured on device: memory
-with the ~121MB fp16 Nawah encoder, ANE latency, background-recording behaviour.
+iOS Simulator with zero errors and zero code changes beyond the module split. All 202
+`DhikrCoreTests` PASS on the iPhone 18 Pro simulator (iOS 27.2), 0 failures — the
+shared core behaves identically on iOS. Not yet measured on device: memory with the
+~121MB fp16 Nawah encoder, ANE latency, background-recording behaviour (no iOS app
+shell exists yet; `DhikrAppleML` has compiled for iOS but not run there).
 
 What an iOS app needs (not built yet):
 - A thin Xcode project (or XcodeGen/Tuist) under e.g. `Apps/iOS/` depending on the
