@@ -141,6 +141,34 @@ public final class DhikrStore: Sendable {
         write(log, to: "day-\(key).json")
     }
 
+    /// Refresh display labels for already-logged ephemeral discoveries without
+    /// altering counts. Never creates a day file: labels are coherence metadata,
+    /// not activity evidence.
+    public func updateDiscoveredLabels(_ discoveredLabels: [String: String], on date: Date = Date()) {
+        guard !discoveredLabels.isEmpty else { return }
+        let name = "day-\(Self.dayKey(date)).json"
+        guard var log = read(DayLog.self, from: name) else { return }
+        var labels = log.discoveredLabels ?? [:]
+        var changed = false
+        for (id, label) in discoveredLabels where log.totalByDhikr[id] != nil || labels[id] != nil {
+            if labels[id] != label {
+                labels[id] = label
+                changed = true
+            }
+        }
+        guard changed else { return }
+        log.discoveredLabels = labels
+        write(log, to: name)
+    }
+
+    /// Merge free-form logging watermarks by addition. Merged blocks represent
+    /// one underlying recitation, so their already-logged totals must move
+    /// together rather than being overwritten or double-logged later.
+    public static func mergeLoggedWatermark(_ watermark: inout [String: Int], from sourceId: String, into targetId: String) {
+        guard sourceId != targetId, let logged = watermark.removeValue(forKey: sourceId) else { return }
+        watermark[targetId, default: 0] += logged
+    }
+
     public func loadUserLibrary() -> UserLibrary {
         read(UserLibrary.self, from: "user-library.json") ?? UserLibrary()
     }

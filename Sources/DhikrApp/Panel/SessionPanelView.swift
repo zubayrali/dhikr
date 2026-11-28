@@ -13,6 +13,8 @@ struct SessionPanelView: View {
     @State private var selectedTab: PanelTab = .listen
     @State private var routinesContentHeight: CGFloat = 0
     @State private var adhkarContentHeight: CGFloat = 0
+    @State private var editingDiscoveredId: String?
+    @State private var editingDiscoveredDraft = ""
     @FocusState private var adhkarSearchFocused: Bool
 
     private enum PanelTab: String, CaseIterable, Identifiable {
@@ -618,11 +620,32 @@ struct SessionPanelView: View {
                     .font(DS.Typography.callout)
                     .foregroundStyle(DS.Colors.secondaryText)
                 if ff.activeIsDiscovered {
-                    Button("Save to Library") {
-                        openSaveDiscovered(discoveredId: active.dhikrId, arabic: ff.activeArabic)
+                    if editingDiscoveredId == active.dhikrId {
+                        HStack(spacing: 6) {
+                            TextField("Phrase", text: $editingDiscoveredDraft)
+                                .textFieldStyle(.roundedBorder)
+                                .environment(\.layoutDirection, .rightToLeft)
+                            Button("Apply") {
+                                controller.editDiscoveredArabic(discoveredId: active.dhikrId, arabic: editingDiscoveredDraft)
+                                editingDiscoveredId = nil
+                            }
+                            .disabled(ArabicNormalize.compact(editingDiscoveredDraft).count < CandidateExtractor.minimumFormLength)
+                            Button("Cancel") { editingDiscoveredId = nil }
+                        }
+                        .controlSize(.small)
+                    } else {
+                        HStack(spacing: 6) {
+                            Button("Save to Library") {
+                                openSaveDiscovered(discoveredId: active.dhikrId, arabic: ff.activeArabic)
+                            }
+                            Button("Edit") {
+                                editingDiscoveredId = active.dhikrId
+                                editingDiscoveredDraft = ff.activeArabic
+                            }
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
                     }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
                 }
                 Button(action: { controller.tap() }) {
                     ZStack {
@@ -687,6 +710,27 @@ struct SessionPanelView: View {
                                     .font(DS.Typography.caption)
                                     .foregroundStyle(DS.Colors.secondaryText)
                                     .lineLimit(1)
+                            }
+                            .contextMenu {
+                                if id.hasPrefix("discovered-") {
+                                    Button("Edit Phrase") {
+                                        editingDiscoveredId = id
+                                        editingDiscoveredDraft = freeformTotalsLabel(for: id, ff: ff)
+                                    }
+                                    Button("Save to Library") {
+                                        openSaveDiscovered(discoveredId: id, arabic: freeformTotalsLabel(for: id, ff: ff))
+                                    }
+                                    let targets = ff.totalsByDhikr.keys.filter { $0 != id }.sorted()
+                                    if !targets.isEmpty {
+                                        Menu("Merge into…") {
+                                            ForEach(targets, id: \.self) { targetId in
+                                                Button(freeformTotalsLabel(for: targetId, ff: ff)) {
+                                                    controller.mergeDiscovered(from: id, into: targetId)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }

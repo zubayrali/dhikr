@@ -184,4 +184,40 @@ final class StoreTests: XCTestCase {
     private func day(_ year: Int, _ month: Int, _ day: Int) -> Date {
         Calendar.current.date(from: DateComponents(year: year, month: month, day: day))!
     }
+    func testUpdateDiscoveredLabelsRefreshesExistingDayLogWithoutChangingTotals() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = DhikrStore(dir: dir)
+        let date = Date(timeIntervalSince1970: 1_764_201_600)
+
+        store.logCounts(["discovered-abc": 5], discoveredLabels: ["discovered-abc": "استغفر الله العظيم الا الله غفور"], on: date)
+        store.updateDiscoveredLabels(["discovered-abc": "استغفر الله العظيم ان الله غفور رحيم"], on: date)
+
+        let log = store.dayLog(for: date)
+        XCTAssertEqual(log.total, 5)
+        XCTAssertEqual(log.totalByDhikr["discovered-abc"], 5)
+        XCTAssertEqual(log.discoveredLabels?["discovered-abc"], "استغفر الله العظيم ان الله غفور رحيم")
+    }
+
+    func testUpdateDiscoveredLabelsIsNoOpWhenDayFileDoesNotExist() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = DhikrStore(dir: dir)
+        let date = Date(timeIntervalSince1970: 1_764_201_600)
+
+        store.updateDiscoveredLabels(["discovered-abc": "رب زدني علما"], on: date)
+
+        let log = store.dayLog(for: date)
+        XCTAssertEqual(log.total, 0)
+        XCTAssertNil(log.discoveredLabels)
+    }
+
+    func testMergeDiscoveredWatermarksSumWithoutDoubleLogging() {
+        var watermark: [String: Int] = ["discovered-a": 4, "discovered-b": 7]
+        DhikrStore.mergeLoggedWatermark(&watermark, from: "discovered-a", into: "discovered-b")
+
+        XCTAssertNil(watermark["discovered-a"])
+        XCTAssertEqual(watermark["discovered-b"], 11)
+    }
+
 }

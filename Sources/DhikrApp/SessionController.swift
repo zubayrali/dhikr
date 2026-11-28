@@ -130,11 +130,26 @@ final class SessionController: ObservableObject {
         )
         guard let saved = DhikrLibrary.dhikr(savedId), let pipeline = freeformPipeline else { return savedId }
         pipeline.promoteDiscovered(from: discoveredId, to: saved)
-        if let logged = freeformLoggedWatermark.removeValue(forKey: discoveredId) {
-            freeformLoggedWatermark[savedId] = max(freeformLoggedWatermark[savedId] ?? 0, logged)
-        }
+        DhikrStore.mergeLoggedWatermark(&freeformLoggedWatermark, from: discoveredId, into: savedId)
         publishFreeform()
         return savedId
+    }
+
+    func editDiscoveredArabic(discoveredId: String, arabic: String) {
+        guard let pipeline = freeformPipeline,
+              pipeline.updateDiscoveredArabic(id: discoveredId, arabic: arabic) else { return }
+        if freeformLoggedWatermark[discoveredId] != nil {
+            store.updateDiscoveredLabels([discoveredId: pipeline.displayArabic(for: discoveredId) ?? arabic])
+        }
+        publishFreeform()
+    }
+
+    func mergeDiscovered(from sourceId: String, into targetId: String) {
+        guard let pipeline = freeformPipeline,
+              pipeline.mergeDiscovered(from: sourceId, into: targetId) else { return }
+        DhikrStore.mergeLoggedWatermark(&freeformLoggedWatermark, from: sourceId, into: targetId)
+        (recognizer as? NawahRecognizer)?.logEvent("merged", "manual \(sourceId)->\(targetId)")
+        publishFreeform()
     }
 
     func deleteCustomDhikr(id: String) {
@@ -488,6 +503,12 @@ final class SessionController: ObservableObject {
                 "\(discovery.id) initialCount=\(discovery.occurrences.count) arabic=\(discovery.arabic)"
             )
         }
+        for (id, arabic) in result.refinedDiscoveries {
+            (recognizer as? NawahRecognizer)?.logEvent("refined", "\(id) arabic=\(arabic)")
+        }
+        if let mergedInto = result.mergedInto {
+            (recognizer as? NawahRecognizer)?.logEvent("merged", "into=\(mergedInto)")
+        }
         freeformVolatileReps = 0  // committed — volatile evidence for this audio retires
         publishFreeform()
     }
@@ -718,6 +739,9 @@ final class SessionController: ObservableObject {
                     deltas,
                     discoveredLabels: pipeline.discoveredAdhkar.mapValues(\.arabic)
                 )
+            }
+            if !pipeline.discoveredAdhkar.isEmpty {
+                store.updateDiscoveredLabels(pipeline.discoveredAdhkar.mapValues(\.arabic))
             }
             // the watermark must advance to what was just logged BEFORE any
             // persistProgress — otherwise resume re-logs the same counts
