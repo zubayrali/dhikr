@@ -39,7 +39,7 @@ public final class FreeformDetectionPipeline {
     private let minerConfig: RepetitionMiner.Config
     private var stitchTail: [UInt16] = []
     private var cumulativeCompactChars = 0
-    private var ingestedIntervals: [(dhikrId: String, range: Range<Int>)] = []
+    private var ingestedIntervals: [(dhikrId: String, range: Range<Int>, committed: Bool)] = []
     private let stitchCarryoverCompactChars = 120
     private var discoveryBirthCompacts: [String: [String]] = [:]
 
@@ -56,6 +56,8 @@ public final class FreeformDetectionPipeline {
         var ingestPath: [DecodedInterval]
         var coverageRanges: [Range<Int>]
         var fullyWithinSegment: [Bool]
+        var globalRanges: [Range<Int>]
+        var clearsSubsumedPending: Bool = false
     }
 
     public init(
@@ -170,7 +172,17 @@ public final class FreeformDetectionPipeline {
             }
         }
 
-        engine.ingestFinal(intervals: committedPath, at: time)
+        let segmentGlobalStart = cumulativeCompactChars
+        if finalDecode.clearsSubsumedPending {
+            engine.clearPending()
+        }
+        let committedFlags = engine.ingestFinal(
+            intervals: committedPath,
+            at: time,
+            continuesPreviousSegment: continuesPreviousSegment,
+            segmentCompactLength: scalars.count
+        )
+        recordIngestedIntervals(finalDecode: finalDecode, committedPath: committedPath, committedFlags: committedFlags)
         recordCommittedMatches(committedPath, normalizedText: norm, compactLength: scalars.count, at: time)
         advanceStitchingState(appending: scalars)
         guard openSetEnabled else {
@@ -275,6 +287,12 @@ public final class FreeformDetectionPipeline {
         engine.clearPending()
         let initialCount = max(1, uncommittedOccurrenceCount(pattern))
         engine.openDiscoveredBlock(dhikrId: pattern.id, initialCount: initialCount)
+        recordDiscoveredIngestedOccurrences(
+            pattern: pattern,
+            segmentStartInBuffer: appendedForPrecommitMining ? segmentStartInBuffer : max(0, buffer.compactCount - scalars.count),
+            segmentGlobalStart: segmentGlobalStart,
+            segmentLength: scalars.count
+        )
         buffer.drainPrefix(upToCompactOffset: pattern.consumedUpTo)
         return IngestResult(
             decodedPath: committedPath,
@@ -370,17 +388,14 @@ public final class FreeformDetectionPipeline {
     }
 
     private func decodeFinal(scalars: [UInt16]) -> FinalDecode {
-        guard openSetEnabled, !discoveredAdhkar.isEmpty else {
+        guard !stitchTail.isEmpty else {
             let path = decodePath(scalars: scalars)
-            for interval in path {
-                let globalStart = cumulativeCompactChars + interval.start
-                let globalEnd = cumulativeCompactChars + interval.end
-                ingestedIntervals.append((interval.dhikrId, globalStart..<globalEnd))
-            }
+            let globalRanges = path.map { (cumulativeCompactChars + $0.start)..<(cumulativeCompactChars + $0.end) }
             return FinalDecode(
                 ingestPath: path,
                 coverageRanges: path.map { $0.start..<$0.end },
-                fullyWithinSegment: path.map { _ in true }
+                fullyWithinSegment: path.map { _ in true },
+                globalRanges: globalRanges
             )
         }
 
@@ -392,6 +407,8 @@ public final class FreeformDetectionPipeline {
         var coverageRanges: [Range<Int>] = []
         var ingestPath: [DecodedInterval] = []
         var fullyWithinSegment: [Bool] = []
+        var globalRanges: [Range<Int>] = []
+        var clearsSubsumedPending = false
         for interval in combinedPath {
             let globalStart = windowBase + interval.start
             let globalEnd = windowBase + interval.end
@@ -404,7 +421,12 @@ public final class FreeformDetectionPipeline {
 
             guard globalEnd > currentStart, clippedEnd > clippedStart else { continue }
             let globalRange = globalStart..<globalEnd
-            guard !isAlreadyIngested(globalRange) else { continue }
+            if isAlreadyIngested(globalRange, dhikrId: interval.dhikrId) {
+                if overlapsUncommittedPrior(globalRange) {
+                    clearsSubsumedPending = true
+                }
+                continue
+            }
             ingestPath.append(DecodedInterval(
                 start: clippedStart - currentStart,
                 end: clippedEnd - currentStart,
@@ -414,23 +436,73 @@ public final class FreeformDetectionPipeline {
                 sim: interval.sim
             ))
             fullyWithinSegment.append(globalStart >= currentStart && globalEnd <= currentEnd)
-            ingestedIntervals.append((interval.dhikrId, globalRange))
+            globalRanges.append(globalRange)
         }
 
         return FinalDecode(
             ingestPath: ingestPath,
             coverageRanges: coverageRanges,
-            fullyWithinSegment: fullyWithinSegment
+            fullyWithinSegment: fullyWithinSegment,
+            globalRanges: globalRanges,
+            clearsSubsumedPending: clearsSubsumedPending
         )
     }
 
-    private func isAlreadyIngested(_ range: Range<Int>) -> Bool {
+    private func recordIngestedIntervals(finalDecode: FinalDecode, committedPath: [DecodedInterval], committedFlags: [Bool]) {
+        var globalRangeByKey: [String: Range<Int>] = [:]
+        for (index, interval) in finalDecode.ingestPath.enumerated() where index < finalDecode.globalRanges.count {
+            globalRangeByKey["\(interval.start):\(interval.end):\(interval.dhikrId)"] = finalDecode.globalRanges[index]
+        }
+        for (index, interval) in committedPath.enumerated() {
+            let key = "\(interval.start):\(interval.end):\(interval.dhikrId)"
+            guard let globalRange = globalRangeByKey[key] else { continue }
+            let isCommitted = index < committedFlags.count ? committedFlags[index] : false
+            ingestedIntervals.append((interval.dhikrId, globalRange, isCommitted))
+        }
+    }
+
+    private func recordDiscoveredIngestedOccurrences(
+        pattern: DiscoveredPattern,
+        segmentStartInBuffer: Int,
+        segmentGlobalStart: Int,
+        segmentLength: Int
+    ) {
+        for range in pattern.occurrences {
+            let localStart = max(0, range.lowerBound - segmentStartInBuffer)
+            let localEnd = min(segmentLength, range.upperBound - segmentStartInBuffer)
+            guard localEnd > localStart else { continue }
+            ingestedIntervals.append((
+                pattern.id,
+                (segmentGlobalStart + localStart)..<(segmentGlobalStart + localEnd),
+                true
+            ))
+        }
+    }
+
+    private func isAlreadyIngested(_ range: Range<Int>, dhikrId: String) -> Bool {
         for prior in ingestedIntervals {
             let overlap = min(range.upperBound, prior.range.upperBound) - max(range.lowerBound, prior.range.lowerBound)
             guard overlap > 0 else { continue }
             let shorterLength = min(range.upperBound - range.lowerBound, prior.range.upperBound - prior.range.lowerBound)
             guard shorterLength > 0, Double(overlap) / Double(shorterLength) >= 0.5 else { continue }
-            return true
+            // An uncommitted trailing prefix (e.g., tahlil at a forced-cap cut)
+            // must not block the longer extension (tahlil-wahdahu) once the
+            // continuation completes it; same-dhikr or committed spans still dedupe.
+            if prior.committed || prior.dhikrId == dhikrId {
+                return true
+            }
+        }
+        return false
+    }
+
+    private func overlapsUncommittedPrior(_ range: Range<Int>) -> Bool {
+        for prior in ingestedIntervals where !prior.committed {
+            let overlap = min(range.upperBound, prior.range.upperBound) - max(range.lowerBound, prior.range.lowerBound)
+            guard overlap > 0 else { continue }
+            let shorterLength = min(range.upperBound - range.lowerBound, prior.range.upperBound - prior.range.lowerBound)
+            if shorterLength > 0, Double(overlap) / Double(shorterLength) >= 0.5 {
+                return true
+            }
         }
         return false
     }

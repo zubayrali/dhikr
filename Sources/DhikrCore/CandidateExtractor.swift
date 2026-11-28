@@ -101,7 +101,6 @@ public final class CandidateExtractor: Sendable {
         guard n > 0, !needles.isEmpty else { return [] }
 
         let maxNeedle = needles.map(\.scalars.count).max() ?? 0
-        let maxBudget = needles.map(\.budget).max() ?? 0
         let rows = 2
         let cols = maxNeedle + 1
         // scratch rows reused across all positions and needles — zero allocation
@@ -257,17 +256,18 @@ public enum SuffixVerifier {
             for check in checks {
                 // The suffix region begins roughly where the prefix ended. The
                 // prefix's own alignment length is unknown here (the extension
-                // alignment consumed both), so the suffix aligns against text
-                // starting at start+prefixLen with slack: we allow the suffix
-                // window to start up to `budget` chars later, taking the best.
+                // alignment consumed both), and ASR deletions/insertions in the
+                // prefix shift the boundary in either direction — allow symmetric
+                // slack bounded by the prefix's edit tolerance.
                 let suffixStart = candidate.start + check.prefixLen
-                guard suffixStart < text.count else { return false }
                 let m = check.suffix.count
                 let budget = check.budget
+                let prefixSlack = min(3, max(2, DhikrMatcher.maxDistance(forTargetLength: check.prefixLen) + 1))
+                let minStart = max(candidate.start + 1, suffixStart - prefixSlack)
+                let maxStart = min(text.count - 1, suffixStart + prefixSlack)
+                guard minStart <= maxStart else { return false }
                 var verified = false
-                let slack = min(2, text.count - suffixStart)
-                for offset in 0...slack {
-                    let s = suffixStart + offset
+                for s in minStart...maxStart {
                     let remaining = text.count - s
                     if remaining < m - budget { break }
                     let windowLen = min(remaining, m + budget + 1)

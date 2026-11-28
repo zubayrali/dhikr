@@ -42,6 +42,9 @@ public final class FreeformSessionEngine {
     public var gapRatio = 1.0
     /// max wall-clock seconds between rhythmically-adjacent reps across segments
     public var adjacencyWindow: TimeInterval = 5
+    /// max wall-clock seconds across an explicit 14s forced-cap continuation
+    /// (gated by character-gap continuity so distant short matches never bridge)
+    public var forcedCapAdjacencyWindow: TimeInterval = 16
     /// consecutive clean bare-prefix matches that defeat absorption
     public var bareStreakThreshold = 2
     /// sim at which a bare-prefix match counts as clean evidence of a real switch
@@ -54,14 +57,19 @@ public final class FreeformSessionEngine {
 
     /// extension dhikrId → set of atomic dhikrIds whose forms prefix it
     private var atomicPrefixes: [String: Set<String>]
+    /// dhikrId → longest compact form length; used to reject implausibly close
+    /// blurred prefix fragments when the active unit is a long extension
+    private var formLengths: [String: Int]
 
     private struct Pending {
         var dhikrId: String
         var count: Int
         var lastTime: TimeInterval
         var lastFormLength: Int
+        var prefixStrikes: Int = 0
     }
     private var pending: Pending?
+    private var charsSincePending: Int?
     private var nextBlockId = 1
     private var milestonesFired: [String: Set<Int>] = [:]
     /// extension dhikrId → current consecutive-clean-bare streak
@@ -70,6 +78,7 @@ public final class FreeformSessionEngine {
 
     public init(adhkar: [Dhikr]) {
         self.atomicPrefixes = FreeformSessionEngine.atomicPrefixes(adhkar: adhkar)
+        self.formLengths = FreeformSessionEngine.formLengths(adhkar: adhkar)
     }
 
     /// Restore a persisted session — blocks, their committed counts, and the
@@ -114,21 +123,94 @@ public final class FreeformSessionEngine {
 
     private var prefixMap: [String: Set<String>] { atomicPrefixes }
 
+    private static func formLengths(adhkar: [Dhikr]) -> [String: Int] {
+        var result: [String: Int] = [:]
+        for dhikr in adhkar {
+            result[dhikr.id] = dhikr.compactForms.map(\.count).max() ?? 0
+        }
+        return result
+    }
+
     // MARK: - committed ingestion
 
     /// Process one final segment's winning decode path. `time` is wall-clock
-    /// seconds at segment end — rhythm evidence across segments.
-    public func ingestFinal(intervals: [DecodedInterval], at time: TimeInterval) {
+    /// seconds at segment end — rhythm evidence across segments. Returns one
+    /// flag per interval indicating whether that interval committed a count
+    /// (either directly or via active-block prefix absorption).
+    @discardableResult
+    public func ingestFinal(
+        intervals: [DecodedInterval],
+        at time: TimeInterval,
+        continuesPreviousSegment: Bool = false,
+        segmentCompactLength: Int = 0
+    ) -> [Bool] {
+        if !continuesPreviousSegment {
+            charsSincePending = nil
+        }
+        var committedFlags: [Bool] = []
+        committedFlags.reserveCapacity(intervals.count)
         var previousEnd: Int?
+        var previousStart: Int?
         for interval in intervals {
-            let gapChars = previousEnd.map { interval.start - $0 } ?? 0
-            ingestOne(interval, at: time, gapChars: max(0, gapChars))
+            let gapChars: Int
+            if let prev = previousEnd {
+                gapChars = max(0, interval.start - prev)
+            } else if continuesPreviousSegment, let carried = charsSincePending {
+                gapChars = max(0, carried + interval.start)
+            } else {
+                gapChars = 0
+            }
+            let startSeparation = previousStart.map { max(0, interval.start - $0) }
+            let totalBefore = blocks.reduce(0) { $0 + $1.count }
+            let pendingBefore = pending
+            ingestOne(
+                interval,
+                at: time,
+                gapChars: gapChars,
+                startSeparation: startSeparation,
+                continuesPreviousSegment: continuesPreviousSegment && previousEnd == nil
+            )
+            let totalAfter = blocks.reduce(0) { $0 + $1.count }
+            committedFlags.append(totalAfter > totalBefore)
             previousEnd = interval.end
+            previousStart = interval.start
+            if let currentPending = pending {
+                // Only advance charsSincePending when pending was created/updated
+                // by this match; an ignored bare-prefix tail keeps the original
+                // pending extension's gap anchored to its own end.
+                if pendingBefore == nil || pendingBefore?.dhikrId != currentPending.dhikrId || currentPending.prefixStrikes == 0 {
+                    charsSincePending = max(0, segmentCompactLength - interval.end)
+                }
+            } else {
+                charsSincePending = nil
+            }
+        }
+        if intervals.isEmpty {
+            if continuesPreviousSegment, pending != nil, let carried = charsSincePending {
+                charsSincePending = carried + segmentCompactLength
+            } else {
+                charsSincePending = nil
+            }
         }
         lastMatchTime = time
+        return committedFlags
     }
 
-    private func ingestOne(_ m: DecodedInterval, at time: TimeInterval, gapChars: Int) {
+    private func ingestOne(_ m: DecodedInterval, at time: TimeInterval, gapChars: Int, startSeparation: Int?, continuesPreviousSegment: Bool) {
+        // 0. count-first label refinement: if repetitive counting began on an
+        // atomic prefix because the long form was too blurred to decode, the
+        // first successful long-form decode is stronger evidence about the same
+        // rhythmic unit. Retarget only a just-opened prefix block; once several
+        // bare reps have committed, later long-form evidence is a genuine switch,
+        // not retroactive authority to rewrite them.
+        if let activeId = activeBlockId,
+           let active = blocks.first(where: { $0.id == activeId }),
+           active.count <= 2,
+           m.form.count >= longFormLength,
+           prefixMap[m.dhikrId]?.contains(active.dhikrId) == true {
+            retargetBlock(activeId, to: m.dhikrId)
+        }
+
         // 1. absorption: active extension block + bare atomic-prefix match
         if let activeId = activeBlockId,
            let active = blocks.first(where: { $0.id == activeId }),
@@ -136,6 +218,18 @@ public final class FreeformSessionEngine {
            atomics.contains(m.dhikrId) {
             let streak = bareStreaks[active.dhikrId, default: 0]
             let clean = m.sim >= cleanSim
+            let extensionLength = formLengths[active.dhikrId] ?? 0
+            let minimumStartSeparation = Int((Double(extensionLength) * 0.55).rounded(.up))
+            if !clean,
+               let startSeparation,
+               extensionLength > 0,
+               startSeparation < minimumStartSeparation {
+                // A blurred fragment whose start is impossibly close to the prior
+                // fragment cannot be another full long-form repetition. Ignore it
+                // as decode residue; genuinely clean fast bare recitation still
+                // feeds the switch streak below.
+                return
+            }
             if streak + (clean ? 1 : 0) < bareStreakThreshold || !clean {
                 if clean { bareStreaks[active.dhikrId] = streak + 1 } else { bareStreaks[active.dhikrId] = 0 }
                 increment(activeId)
@@ -171,11 +265,34 @@ public final class FreeformSessionEngine {
             return
         }
 
+        // A single bare-prefix match trailing a pending extension (commonly a
+        // forced-cap cut mid-rep on long adhkar like tahlil-wahdahu) must not
+        // clobber the pending extension before the continuation completes it.
+        if var p = pending,
+           prefixMap[p.dhikrId]?.contains(m.dhikrId) == true,
+           time - p.lastTime <= max(adjacencyWindow, forcedCapAdjacencyWindow) {
+            if p.prefixStrikes == 0 {
+                p.prefixStrikes = 1
+                pending = p
+                return
+            }
+            // Two consecutive bare-prefix matches are genuine bare recitation.
+            openBlock(dhikrId: m.dhikrId, initialCount: 2)
+            pending = nil
+            return
+        }
+
         let formLength = max(1, m.form.count)
         let rhythmicallyAdjacent: Bool
         if let p = pending, p.dhikrId == m.dhikrId {
-            let timeOK = time - p.lastTime <= adjacencyWindow
-            let gapOK = Double(gapChars) <= Double(formLength) * gapRatio || previousSegmentContinuity(time: time)
+            let window = continuesPreviousSegment ? max(adjacencyWindow, forcedCapAdjacencyWindow) : adjacencyWindow
+            let timeOK = time - p.lastTime <= window
+            let gapOK: Bool
+            if continuesPreviousSegment {
+                gapOK = Double(gapChars) <= Double(formLength) * gapRatio
+            } else {
+                gapOK = Double(gapChars) <= Double(formLength) * gapRatio || previousSegmentContinuity(time: time)
+            }
             rhythmicallyAdjacent = timeOK && gapOK
         } else {
             rhythmicallyAdjacent = false
@@ -184,6 +301,7 @@ public final class FreeformSessionEngine {
         if rhythmicallyAdjacent, var p = pending {
             p.count += 1
             p.lastTime = time
+            p.prefixStrikes = 0
             pending = p
             if p.count >= 2 {
                 openBlock(dhikrId: m.dhikrId, initialCount: p.count)
@@ -254,6 +372,7 @@ public final class FreeformSessionEngine {
     /// text that a library needle had only tentatively matched.
     public func clearPending() {
         pending = nil
+        charsSincePending = nil
     }
 
     /// Refresh prefix-derived hysteresis after session-local needles join the
@@ -261,6 +380,20 @@ public final class FreeformSessionEngine {
     /// than freezing it to whatever library existed at session start.
     public func updatePrefixRelations(adhkar: [Dhikr]) {
         atomicPrefixes = FreeformSessionEngine.atomicPrefixes(adhkar: adhkar)
+        formLengths = FreeformSessionEngine.formLengths(adhkar: adhkar)
+    }
+
+    /// Retarget one active block when stronger long-form evidence resolves an
+    /// initially ambiguous prefix label. Unlike discovery promotion, this must
+    /// not rewrite older same-dhikr blocks from earlier phases of the session.
+    private func retargetBlock(_ blockId: Int, to newId: String) {
+        guard let index = blocks.firstIndex(where: { $0.id == blockId }),
+              blocks[index].dhikrId != newId else { return }
+        let oldId = blocks[index].dhikrId
+        blocks[index] = Block(id: blocks[index].id, dhikrId: newId, count: blocks[index].count)
+        if let fired = milestonesFired[oldId] {
+            milestonesFired[newId, default: []].formUnion(fired)
+        }
     }
 
     /// Retarget all committed blocks from an ephemeral discovery id to the id of

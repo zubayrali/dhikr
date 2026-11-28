@@ -139,7 +139,8 @@ func printFreeformSummary(
         }
         var agc = AutomaticGainControl()
         let openSetStatus = freeformMode ? (openSetEnabled ? "on" : "off") : "n/a"
-        print("pipeline: vad=\(useEnergyVAD ? "energy" : "silero") agc=\(useAGC ? "on" : "off") partials=\(usePartials ? "on" : "off") openset=\(openSetStatus)")
+        let includeUserLibrary = environment["PIPELINE_USER_LIBRARY"] == "1"
+        print("pipeline: vad=\(useEnergyVAD ? "energy" : "silero") agc=\(useAGC ? "on" : "off") partials=\(usePartials ? "on" : "off") openset=\(openSetStatus) userLibrary=\(includeUserLibrary ? "on" : "off")")
 
         var events: [SimEvent] = []
         var sequence = 0
@@ -228,9 +229,13 @@ func printFreeformSummary(
 
         var engine = SessionEngine(single: dhikr, target: 999)
         // Corpus expectations must not depend on the operator's mutable custom
-        // library; production user-library behavior is exercised separately.
+        // library. PIPELINE_USER_LIBRARY=1 is an explicit opt-in for replaying
+        // real sessions exactly as production saw them; it stays off in corpus gates.
+        let detectionAdhkar = includeUserLibrary
+            ? DhikrLibrary.builtinAdhkar + DhikrStore().loadUserLibrary().customAdhkar
+            : DhikrLibrary.builtinAdhkar
         let ffPipeline: FreeformDetectionPipeline? = freeformMode
-            ? FreeformDetectionPipeline(libraryAdhkar: DhikrLibrary.builtinAdhkar, openSetEnabled: openSetEnabled)
+            ? FreeformDetectionPipeline(libraryAdhkar: detectionAdhkar, openSetEnabled: openSetEnabled)
             : nil
         var discoveredPatterns: [DiscoveredPattern] = []
         var overlay = LiveCountOverlay()

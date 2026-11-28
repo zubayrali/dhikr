@@ -321,9 +321,17 @@ public enum RepetitionMiner {
                 forTargetLength: templateCount,
                 baseSimilarity: config.discoveryBaseSimilarity
             )
-            if templateCount < formScalars.count, ratio >= 0.60,
-               substringEditDistance(template, in: formScalars + formScalars) <= containmentBudget {
-                return true
+            if templateCount < formScalars.count {
+                let doubledDist = substringEditDistance(template, in: formScalars + formScalars)
+                if doubledDist <= containmentBudget {
+                    if ratio >= 0.55 { return true }
+                    // A fragment that only matches across the wrap-around seam of
+                    // `form + form` (not inside a single `form`) can only arise
+                    // from forced-cap cyclic repetition of that known dhikr.
+                    if substringEditDistance(template, in: formScalars) > containmentBudget {
+                        return true
+                    }
+                }
             }
             guard (0.75...1.33).contains(ratio) else { continue }
             if editDistance(template, formScalars) <= budget { return true }

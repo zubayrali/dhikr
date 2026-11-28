@@ -260,7 +260,6 @@ public struct DiscoveryConsensus: Sendable {
         let spaced = ArabicNormalize.normalize(text)
         let normalizedGap = trailingGap.map { ArabicNormalize.normalize($0) }.flatMap { gap -> String? in
             guard !gap.isEmpty else { return nil }
-            let compactGap = ArabicNormalize.compact(gap)
             // Recitation is continuous: the substrate after a match includes both
             // a dropped tail and the start of the next repetition. Retain only the
             // immediate next word; multi-word tails still surface one word at a time

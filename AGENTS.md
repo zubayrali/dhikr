@@ -359,6 +359,47 @@ Measured discovery-quality remediation evidence (2026-11-27):
 - Final `./build.sh`: green; both universal slices verified minos 14.0 / sdk
   27.2 and the stable `Dhikr Development` signature.
 
+Forced-cap long-form remediation facts (2026-11-27, do not regress):
+- Closed-set stitching applies to builtin and saved custom needles even when no
+  ephemeral discoveries exist. `FreeformDetectionPipeline` dedupes stitched
+  intervals in global compact-character coordinates and records whether each
+  interval actually committed; uncommitted trailing prefixes must not block the
+  longer extension that completes them.
+- `SuffixVerifier` scans symmetric slack around the prefix/suffix boundary.
+  ASR deletions in the prefix can shift the suffix backward as well as forward.
+- Explicit forced-cap continuations may bridge up to 16s only when character-gap
+  continuity also holds; independent segments still use the normal 5s rhythm
+  window. A single bare-prefix tail must not clobber a pending long extension,
+  while two consecutive clean bare prefixes still count as a genuine switch.
+- If counting begins on an atomic prefix because the long form is blurred, the
+  first successful long-form decode retargets ONLY the active ambiguous block
+  inside the immediate cold-start window (count <= 2). Earlier same-prefix
+  blocks, and blocks established beyond that window, are historical committed
+  evidence and must never be rewritten by a later genuine switch.
+- Blurred bare-prefix fragments whose starts are implausibly close for the
+  active long extension are decode residue, not extra repetitions. Clean bare
+  prefixes still feed the existing switch-streak escape hatch.
+- Cyclic fragments of known forms are suppressed down to ratio 0.55 in doubled
+  form, including fragments that only align across the wrap-around seam.
+- `pipeline_eval` defaults to builtin adhkar for deterministic corpus gates.
+  `PIPELINE_USER_LIBRARY=1` is an explicit real-session replay opt-in that adds
+  the operator's saved custom adhkar exactly as production does.
+
+Measured forced-cap remediation evidence (2026-11-27):
+- Final `swift test`: 199/199 passing.
+- Final corpus: 33/33 with `PIPELINE_OPENSET=1` and 33/33 with
+  `PIPELINE_OPENSET=0`; latency stayed median 0.76–0.77s, max 1.11s.
+- Real replay: `01-52-59Z` counts exactly 5/5 `tahlil-wahdahu` (was 0/5);
+  `00-59-32Z` now labels and counts the continuous recitation as
+  `tahlil-wahdahu=14` rather than atomic `tahlil` or a cyclic discovery;
+  `01-50-31Z` remains zero blocks; `22-57-05Z` remains zero discoveries.
+- Real replay with `PIPELINE_USER_LIBRARY=1`: `01-51-24Z` counts six confident
+  full saved-custom istighfar repetitions in one custom block instead of
+  splitting `2+4` across a prefix block and rotated discovery. The remaining
+  blurred tail-missing attempt is deliberately not inflated into a full rep.
+- Final `./build.sh`: green; both universal slices verified minos 14.0 / sdk
+  27.2 and the stable `Dhikr Development` signature.
+
 Measured Phase 5 evidence (2026-11-27):
 - Final `swift test`: 158/158 passing. Phase 4 added eight persistence and
   restore/rehydrate tests over the Phase 3 baseline of 147; three later tests

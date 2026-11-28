@@ -865,4 +865,33 @@ final class OpenSetRepetitionTests: XCTestCase {
         XCTAssertEqual(restored.displayArabic(for: id), "رب زدني علما نافعا")
     }
 
+    func testMinerSuppressesCyclicSubstringOfLongLibraryFormAtFiftyEightPercent() {
+        let fragment = "الحمد وهو علي كل شي قدير لا اله الا الله"
+        let text = [fragment, fragment].joined(separator: " ")
+        let buffer = makeBuffer(segments: [(text, 0)])
+        let known = [ArabicNormalize.compact("لا إله إلا الله وحده لا شريك له له الملك وله الحمد وهو على كل شيء قدير")]
+
+        XCTAssertNil(
+            RepetitionMiner.mine(buffer: buffer, knownCompactForms: known),
+            "a 31/53 (58.5%) exact cyclic substring of tahlil-wahdahu must not spawn an independent discovery"
+        )
+    }
+
+    func testDiscoveryDoesNotBlockStitchedFourthRepAfterFilteredTrailingPrefix() {
+        let pipeline = FreeformDetectionPipeline(libraryAdhkar: DhikrLibrary.builtinAdhkar)
+        let seg0 = "استغفر الله العظيم ان الله غفور رحيم استغفر الله العظيم ان الله غفور رحيم استغفر الله العظيم ان الله غفور رحيم فاستغفر الله العظيم ان الله"
+        let seg1 = "غفور رحيم استغفر الله العظيم ان الله غفور رحيم"
+
+        let r0 = pipeline.ingestFinal(text: seg0, at: 15.0, continuesPreviousSegment: false)
+        guard let id = r0.newlyDiscovered?.id else {
+            XCTFail("expected discovery on seg0")
+            return
+        }
+        XCTAssertEqual(pipeline.engine.totalsByDhikr[id], 3)
+
+        _ = pipeline.ingestFinal(text: seg1, at: 21.4, continuesPreviousSegment: true)
+        XCTAssertEqual(pipeline.engine.totalsByDhikr[id], 5,
+                       "the stitched 4th rep plus the 5th rep in seg1 must both count (filtered prefix must not poison ingestedIntervals)")
+    }
+
 }

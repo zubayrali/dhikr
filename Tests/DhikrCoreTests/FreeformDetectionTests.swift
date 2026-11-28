@@ -459,6 +459,130 @@ final class FreeformDetectionTests: XCTestCase {
         XCTAssertFalse(engine.blocks.contains { $0.dhikrId == "istighfar-alazim-plain" })
     }
 
+    func testSuffixVerifierToleratesPrefixDeletionInLongExtension() {
+        let adhkar = DhikrLibrary.builtinAdhkar
+        let seg0 = "لا إلا الله وحده لا شريك لا اله الملك وأنا والحمد فهو على كل شهر قدير"
+        let path = decodePath(seg0, adhkar: adhkar)
+        XCTAssertEqual(path.map(\.dhikrId), ["tahlil-wahdahu"],
+                       "prefix deletion (لا إلا الله vs لا إله إلا الله) must not make SuffixVerifier overshoot the suffix")
+
+        // Negative guard: symmetric slack must never allow clean bare prefix theft.
+        let barePath = decodePath("سبحان الله سبحان الله", adhkar: adhkar)
+        XCTAssertEqual(barePath.map(\.dhikrId), ["subhanallah", "subhanallah"])
+    }
+
+    func testClosedSetLongDhikrStitchesAcrossForcedCapAndOpensAcrossFourteenSecondInterval() {
+        let pipeline = FreeformDetectionPipeline(libraryAdhkar: DhikrLibrary.builtinAdhkar)
+        let segments: [(String, TimeInterval, Bool)] = [
+            ("لا إلا الله وحده لا شريك لا اله الملك وأنا والحمد فهو على كل شهر قدير لا إله إلا الله وحده لا شري", 15.21, false),
+            ("فعلا له الملك الحمد وهو على كل شيء قدر لا اله الا الله وحده لا جريك لا", 28.13, true),
+            ("لا بالملك على بالحمد وهو على كل شيء من قليل لا اله الا الله لا جريم ولا لا بالمايك ولا الهام", 39.14, true),
+        ]
+        for (text, t, cont) in segments {
+            _ = pipeline.ingestFinal(text: text, at: t, continuesPreviousSegment: cont)
+        }
+
+        XCTAssertEqual(pipeline.engine.totalsByDhikr["tahlil-wahdahu"] ?? 0, 4,
+                       "closed-set long adhkar must stitch across explicit forced caps, bridge 14s forced-cap intervals, and absorb trailing prefix blur")
+        XCTAssertTrue(pipeline.discoveredAdhkar.isEmpty)
+    }
+
+    func testIndependentSegmentsBeyondAdjacencyWindowStillDoNotOpenBlock() {
+        let pipeline = FreeformDetectionPipeline(libraryAdhkar: DhikrLibrary.builtinAdhkar)
+        let blurred = "لا إلا الله وحده لا شريك لا اله الملك وأنا والحمد فهو على كل شهر قدير"
+        _ = pipeline.ingestFinal(text: blurred, at: 15.0, continuesPreviousSegment: false)
+        _ = pipeline.ingestFinal(text: blurred, at: 28.0, continuesPreviousSegment: false)
+
+        XCTAssertTrue(pipeline.engine.blocks.isEmpty,
+                      "non-continuation segments >5s apart must not bridge via forced-cap continuity")
+    }
+
+    func testForcedCapContinuityDoesNotLinkDistantShortMatches() {
+        let pipeline = FreeformDetectionPipeline(libraryAdhkar: DhikrLibrary.builtinAdhkar)
+        let filler = "اعلنت وزاره التعليم اليوم عن جدول الاختبارات النهائيه وقال المتحدث ان النتائج ستصدر الاسبوع المقبل"
+        _ = pipeline.ingestFinal(text: "سبحان الله \(filler)", at: 14.0, continuesPreviousSegment: false)
+        _ = pipeline.ingestFinal(text: "\(filler) سبحان الله", at: 27.0, continuesPreviousSegment: true)
+
+        XCTAssertTrue(pipeline.engine.blocks.isEmpty,
+                      "short matches separated by long intervening speech inside a forced cap are not rhythmically adjacent")
+    }
+
+    func testPrefixColdStartRelabelsToLongTahlilWhenExtensionEvidenceArrives() {
+        let pipeline = FreeformDetectionPipeline(libraryAdhkar: DhikrLibrary.builtinAdhkar)
+        _ = pipeline.ingestFinal(text: "يا اله الا الله من كل الحمد لا اله الا الله وحجنا", at: 29.89, continuesPreviousSegment: true)
+        _ = pipeline.ingestFinal(text: "شريكنا له الملك وله الحمد وهو على كل شيء قدير لا اله الا الله وحده لا شريك لا له الملك وله الحمد وهو على", at: 41.70, continuesPreviousSegment: true)
+
+        XCTAssertEqual(pipeline.engine.blocks.count, 1)
+        XCTAssertEqual(pipeline.engine.blocks.first?.dhikrId, "tahlil-wahdahu",
+                       "once repetitive count evidence exists, stronger long-form evidence must resolve the label instead of leaving a mislabeled atomic block")
+    }
+
+
+    func testLongFormLabelRefinementDoesNotRewriteEarlierPrefixBlocks() {
+        let pipeline = FreeformDetectionPipeline(libraryAdhkar: DhikrLibrary.builtinAdhkar)
+        _ = pipeline.ingestFinal(text: "لا إله إلا الله لا إله إلا الله", at: 0, continuesPreviousSegment: false)
+        _ = pipeline.ingestFinal(text: "الحمد لله الحمد لله", at: 2, continuesPreviousSegment: false)
+        _ = pipeline.ingestFinal(text: "لا إله إلا الله لا إله إلا الله", at: 4, continuesPreviousSegment: false)
+        _ = pipeline.ingestFinal(text: "لا إله إلا الله وحده لا شريك له له الملك وله الحمد وهو على كل شيء قدير", at: 6, continuesPreviousSegment: false)
+
+        XCTAssertEqual(pipeline.engine.blocks.map(\.dhikrId), ["tahlil", "alhamdulillah", "tahlil-wahdahu"],
+                       "long-form evidence may retarget only the active ambiguous prefix block, never an earlier bare-prefix block")
+        XCTAssertEqual(pipeline.engine.totalsByDhikr["tahlil"], 2)
+    }
+
+
+    func testLongFormSwitchAfterEstablishedBarePrefixBlockDoesNotRewriteHistory() {
+        let pipeline = FreeformDetectionPipeline(libraryAdhkar: DhikrLibrary.builtinAdhkar)
+        _ = pipeline.ingestFinal(text: "لا إله إلا الله لا إله إلا الله لا إله إلا الله", at: 0, continuesPreviousSegment: false)
+        _ = pipeline.ingestFinal(text: "لا إله إلا الله وحده لا شريك له له الملك وله الحمد وهو على كل شيء قدير", at: 3, continuesPreviousSegment: false)
+
+        XCTAssertEqual(pipeline.engine.totalsByDhikr["tahlil"], 3,
+                       "once a bare-prefix block is established beyond the cold-start ambiguity window, switching to the long form must not rewrite those committed bare reps")
+        XCTAssertEqual(pipeline.engine.blocks.last?.dhikrId, "tahlil-wahdahu")
+    }
+
+    func testTahlilForcedCapReplayDoesNotAbsorbClosePrefixFragmentsAsExtraReps() {
+        let pipeline = FreeformDetectionPipeline(libraryAdhkar: DhikrLibrary.builtinAdhkar)
+        let segments: [(String, TimeInterval, Bool)] = [
+            ("لا إلا الله وحده لا شريك لا اله الملك وأنا والحمد فهو على كل شهر قدير لا إله إلا الله وحده لا شري", 15.21, false),
+            ("فعلا له الملك الحمد وهو على كل شيء قدر لا اله الا الله وحده لا جريك لا", 28.13, true),
+            ("لا بالملك على بالحمد وهو على كل شيء من قليل لا اله الا الله لا جريم ولا لا بالمايك ولا الهام", 39.14, true),
+            ("الله لا شيء قدي إلا إلى إلا الله وحنا هنا شهريك أنا له الملك وله لحم تضغو عليه", 51.14, true),
+            ("كل شاوي القدير", 52.33, true),
+            ("الآن", 54.83, false),
+        ]
+        for (text, t, cont) in segments {
+            _ = pipeline.ingestFinal(text: text, at: t, continuesPreviousSegment: cont)
+        }
+
+        XCTAssertEqual(pipeline.engine.totalsByDhikr["tahlil-wahdahu"] ?? 0, 5,
+                       "the 01-52-59 replay contains five actual tahlil-wahdahu repetitions; close prefix fragments must not multiply into extra absorbed reps")
+    }
+
+    func testSavedCustomLongIstighfarStitchesAcrossForcedCapReplay() {
+        let custom = Dhikr(
+            id: "custom-istighfar-full",
+            arabic: "استغفر الله العظيم ان الله غفور رحيم",
+            transliteration: "",
+            defaultTarget: 100,
+            origin: .discovered
+        )
+        let pipeline = FreeformDetectionPipeline(libraryAdhkar: DhikrLibrary.builtinAdhkar + [custom])
+        let segments: [(String, TimeInterval, Bool)] = [
+            ("الله العظيم إن الله غفور رحيم أستغفر الله العظيم إلا الله غفور رحيم فاستغفر الله العظيم", 15.13, false),
+            ("فإلا الله غفور رحم واستغفر الله العظيم إلا الله غفور رحيم", 24.35, true),
+            ("استغفر الله عن العزين الله غفور رحيم استغفر الله العظيم ان الله غفور رحيم", 37.32, true),
+            ("استغفرنا العظيم الا الله غفور استغفر الله العظيم الا الله غفور رحيم", 49.68, true),
+        ]
+        for (text, t, cont) in segments {
+            _ = pipeline.ingestFinal(text: text, at: t, continuesPreviousSegment: cont)
+        }
+
+        XCTAssertEqual(pipeline.engine.totalsByDhikr[custom.id] ?? 0, 6,
+                       "the 01-51-24 replay starts mid-rep: six confident full repetitions must count without splitting into a rotated discovery; the tail-missing blurred attempt must not be inflated into a full repetition")
+        XCTAssertTrue(pipeline.discoveredAdhkar.isEmpty)
+    }
+
     // MARK: - normalization
 
     func testHamzaStripped() {
