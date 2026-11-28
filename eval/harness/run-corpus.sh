@@ -252,6 +252,34 @@ check_zero_freeform_blocks() { # display-name, wav-path
   fi
 }
 
+
+check_discovery_quality_case() { # name, min-count, max-count, max-arabic-chars(0=skip)
+  local out blocks totals discoveries count plain label len ok=0
+  out=$($BIN "$OPEN/$1.wav" freeform 2>/dev/null)
+  blocks=$(echo "$out" | grep '^BLOCKS_TOTAL:' | awk '{print $2}')
+  totals=$(echo "$out" | grep '^TOTALS:')
+  discoveries=$(echo "$out" | grep -c '^DISCOVERED:' || true)
+  count=$(discovered_total "$totals")
+  plain=$(total_for_id "$totals" istighfar-alazim-plain)
+  label=$(echo "$out" | sed -n 's/^DISCOVERED: .*arabic=//p' | head -1)
+  len=${#label}
+  if [ "$OPENSET_MODE" = "1" ]; then
+    if [[ "$blocks" == "1" && "$discoveries" == "1" && "$count" =~ ^[0-9]+$ && $count -ge $2 && $count -le $3 && -z "$plain" ]]; then ok=1; fi
+    if [ "$4" != "0" ] && [ "$len" -gt "$4" ]; then ok=0; fi
+  else
+    if [[ "$blocks" == "0" && "$discoveries" == "0" ]] && ! echo "$totals" | grep -qE '=[0-9]+'; then ok=1; fi
+  fi
+  if [ "$ok" = "1" ]; then
+    echo "$1: PASS"; pass=$((pass+1))
+  else
+    echo "$1: FAIL (mode=$OPENSET_MODE blocks=$blocks discoveries=$discoveries count=$count plain=$plain len=$len totals=$totals)"; fail=$((fail+1))
+  fi
+}
+
+check_discovery_quality_case runon-clean-x10 9 10 42
+check_discovery_quality_case rotation-waw-x8 7 8 0
+check_discovery_quality_case blurred-first-reps-x10 9 10 0
+
 check_zero_freeform_blocks arabic-conversation-negative "$OPEN/arabic-conversation-negative.wav"
 check_zero_freeform_blocks arabic-refrain-negative "$OPEN/arabic-refrain-negative.wav"
 check_zero_freeform_blocks negative-news-freeform "eval/corpus/out/negative-news.wav"

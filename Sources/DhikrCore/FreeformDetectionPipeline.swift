@@ -99,7 +99,7 @@ public final class FreeformDetectionPipeline {
         var appendedForPrecommitMining = false
         var segmentStartInBuffer = 0
 
-        if openSetEnabled && (coverage < 0.60 || engine.activeBlockId == nil) {
+        if openSetEnabled && coverage < 0.60 {
             buffer.append(normalizedText: norm, at: time)
             appendedForPrecommitMining = true
             segmentStartInBuffer = max(0, buffer.compactCount - scalars.count)

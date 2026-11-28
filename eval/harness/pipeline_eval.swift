@@ -77,14 +77,16 @@ func loadRepetitionEndTimes(_ path: String) throws -> [Double] {
 func printFreeformSummary(
     blocks: [FreeformSessionEngine.Block],
     totals: [String: Int],
-    discoveries: [DiscoveredPattern]
+    discoveries: [DiscoveredPattern],
+    finalLabels: [String: String]
 ) {
     for block in blocks {
         print("BLOCK: \(block.dhikrId) count=\(block.count)")
     }
-    for discovery in discoveries {
+    for discovery in discoveries where finalLabels[discovery.id] != nil {
         let count = totals[discovery.id] ?? discovery.occurrences.count
-        print("DISCOVERED: \(discovery.id) count=\(count) arabic=\(discovery.arabic)")
+        let arabic = finalLabels[discovery.id] ?? discovery.arabic
+        print("DISCOVERED: \(discovery.id) count=\(count) arabic=\(arabic)")
     }
     print("BLOCKS_TOTAL: \(blocks.count)")
     let totalsLine = totals.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: " ")
@@ -274,6 +276,12 @@ func printFreeformSummary(
                         discoveredPatterns.append(discovery)
                         print("  → discovered at \(String(format: "%.2f", event.time))s: \(discovery.id) initialCount=\(discovery.occurrences.count) arabic=\(discovery.arabic)")
                     }
+                    for (id, arabic) in result.refinedDiscoveries {
+                        print("  → refined at \(String(format: "%.2f", event.time))s: \(id) arabic=\(arabic)")
+                    }
+                    if let mergedInto = result.mergedInto {
+                        print("  → merged at \(String(format: "%.2f", event.time))s into \(mergedInto)")
+                    }
                 }
                 _ = engine.ingestTranscript(event.text + " ")
                 overlay.commitTranscript(segmentID: event.segmentID, committedCount: engine.currentCount)
@@ -289,7 +297,8 @@ func printFreeformSummary(
             printFreeformSummary(
                 blocks: ffPipeline.engine.blocks,
                 totals: ffPipeline.engine.totalsByDhikr,
-                discoveries: discoveredPatterns
+                discoveries: discoveredPatterns,
+                finalLabels: ffPipeline.discoveredAdhkar.mapValues(\.arabic)
             )
         }
         print("COUNT: \(count)\(expected.map { " vs expected \($0) — \($0 == count ? "PASS" : "FAIL")" } ?? "")")

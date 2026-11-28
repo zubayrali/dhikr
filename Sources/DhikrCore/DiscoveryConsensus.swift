@@ -212,8 +212,14 @@ public struct DiscoveryConsensus: Sendable {
         let normalizedGap = trailingGap.map { ArabicNormalize.normalize($0) }.flatMap { gap -> String? in
             guard !gap.isEmpty else { return nil }
             let compactGap = ArabicNormalize.compact(gap)
-            guard compactGap.count <= max(8, currentCompactLength / 2) else { return nil }
-            return gap
+            // Recitation is continuous: the substrate after a match includes both
+            // a dropped tail and the start of the next repetition. Retain only the
+            // immediate next word; multi-word tails still surface one word at a time
+            // through subsequent consensus revisions, while next-repetition leakage
+            // is rejected as inconsistent.
+            let firstWord = gap.split(whereSeparator: { $0 == " " }).first.map(String.init) ?? gap
+            guard ArabicNormalize.compact(firstWord).count <= max(8, currentCompactLength / 2) else { return nil }
+            return firstWord
         }
         return Sample(spaced: spaced, compact: ArabicNormalize.compact(spaced), trailingGap: normalizedGap)
     }

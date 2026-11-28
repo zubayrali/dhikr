@@ -82,6 +82,9 @@ for key, text in {
     "subhanallah": "سبحان الله",
     "alhamdulillah": "الحمد لله",
     "superphrase": "سبحان الله عدد ما خلق في السماء",
+    "istighfar-ghafur": "استغفر الله العظيم ان الله غفور رحيم",
+    "istighfar-ghafur-waw": "واستغفر الله العظيم ان الله غفور رحيم",
+    "istighfar-ghafur-short": "استغفر الله العظيم ان الله غفور",
     "refrain": "في ذلك اليوم",
 }.items():
     refs[key] = trim(load(tts(text, f"ref-{key}")))
@@ -108,6 +111,25 @@ write(
 )
 
 write("superphrase-collision-x8", chain([(refs["superphrase"], 8)]))
+
+# Discovery-quality regressions: gapless fundamental-period enforcement,
+# conjunction rotation, and blurred-at-birth self-correction.
+write("runon-clean-x10", chain([(refs["istighfar-ghafur"], 10)], gap_ms=100))
+rotation_pairs = array.array("h")
+for _ in range(4):
+    rotation_pairs.extend(refs["istighfar-ghafur-waw"])
+    rotation_pairs.extend(silence(100))
+    rotation_pairs.extend(refs["istighfar-ghafur"])
+    rotation_pairs.extend(silence(100))
+write("rotation-waw-x8", rotation_pairs)
+blurred_birth = array.array("h")
+for _ in range(2):
+    blurred_birth.extend(refs["istighfar-ghafur-short"])
+    blurred_birth.extend(silence(100))
+for _ in range(8):
+    blurred_birth.extend(refs["istighfar-ghafur"])
+    blurred_birth.extend(silence(100))
+write("blurred-first-reps-x10", blurred_birth)
 
 # Casual multi-sentence Arabic containing natural repeated fillers. The fillers
 # recur at most twice and inside non-repetitive prose; repetition mining must
