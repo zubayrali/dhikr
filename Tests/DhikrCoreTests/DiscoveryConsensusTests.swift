@@ -97,10 +97,46 @@ final class DiscoveryConsensusTests: XCTestCase {
             ("استغفر الله العظيم", "استغفر الله العظيم واتوب اليه"),
             ("اللهم اني اسالك العفو والعافية", "اللهم اني اسالك العفو والعافية في الدنيا والاخرة"),
             ("يا حي يا قيوم برحمتك استغيث", "يا مقلب القلوب ثبت قلبي على دينك"),
+            ("اللهم اني اسالك الجنة", "اللهم اني اسالك الهدى"),
         ]
         for (a, b) in shouldKeepSeparate {
             XCTAssertFalse(DiscoveryConsensus.shouldAutoMerge(candidateArabic: a, into: b), "must NOT over-merge: \(a) <-> \(b)")
             XCTAssertFalse(DiscoveryConsensus.shouldAutoMerge(candidateArabic: b, into: a), "must NOT over-merge symmetrically: \(b) <-> \(a)")
         }
     }
+    func testConsensusRejectsTrailingGapThatIsNextRepetitionOpening() {
+        for gap in ["و", "ف", "واستغفر"] {
+            var consensus = DiscoveryConsensus()
+            let id = "discovered-tail-\(gap)"
+            let phrase = "استغفر الله العظيم ان الله غفور رحيم"
+            consensus.seed(id: id, arabic: phrase, occurrenceTexts: [phrase, phrase])
+            for _ in 0..<4 {
+                consensus.recordOccurrence(id: id, matchedText: phrase, trailingGap: gap)
+            }
+            XCTAssertNil(consensus.proposedRefinement(for: id, knownLibraryCompactForms: []), "gap \(gap) must not extend into A+prefix(A)")
+        }
+    }
+
+    func testConsensusSnapshotRestorePreservesLockAndConvergence() {
+        var consensus = DiscoveryConsensus()
+        let id = "discovered-persist"
+        consensus.seed(id: id, arabic: "رب زدني علما", occurrenceTexts: ["رب زدني علما"])
+        consensus.lock(id: id, arabic: "رب زدني علما نافعا")
+        let snapshot = consensus.snapshot(for: id)
+
+        var restored = DiscoveryConsensus()
+        restored.restore(
+            id: id,
+            arabic: "رب زدني علما نافعا",
+            samples: snapshot?.samples ?? [],
+            locked: snapshot?.locked ?? false,
+            converged: snapshot?.converged ?? false
+        )
+        for _ in 0..<6 {
+            restored.recordOccurrence(id: id, matchedText: "رب زدني علما", trailingGap: nil)
+        }
+
+        XCTAssertNil(restored.proposedRefinement(for: id, knownLibraryCompactForms: []))
+    }
+
 }

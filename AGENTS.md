@@ -327,6 +327,38 @@ Hard-won Phase 3 correctness rules (do not regress):
 - No `RepetitionMiner.Config` defaults were changed in Phase 3. The fixes above
   are structural, not threshold tuning.
 
+Open-set discovery-quality remediation facts (2026-11-27, do not regress):
+- A recurring deterministic birth hash is additional evidence for the same
+  ephemeral unit, never authority to overwrite or delete a manual edit lock.
+  Birth-surface aliases are suppression-only forms, persisted with ephemeral
+  consensus state across End → Resume; they are not user-library variants.
+- Precommit mining uses a speculative rolling-buffer copy. High-coverage text
+  only enters the real buffer if it yields a discovery; otherwise unexplained
+  residual is retained through the normal path. A candidate that overlaps a
+  decoded library match must contain that match as an occurrence-initial proper
+  prefix (optionally after a one-character conjunction); shifted windows inside
+  repeated library text are cross-boundary theft, not super-phrases.
+- Frontier fuzzy matches shorter than the needle do not count as complete
+  repetitions until continuation evidence arrives. This distinguishes forced-cap
+  truncated prefixes from interior ASR deletion blur without changing miner
+  thresholds.
+- The eval harness intentionally uses `DhikrLibrary.builtinAdhkar` so corpus
+  expectations remain deterministic when the operator's real library contains
+  saved custom/discovered forms. Do not read this as production ignoring user
+  adhkar: SessionController still receives the real user library.
+
+Measured discovery-quality remediation evidence (2026-11-27):
+- Final `swift test`: 188/188 passing.
+- Final corpus: 33/33 with `PIPELINE_OPENSET=1` and 33/33 with
+  `PIPELINE_OPENSET=0`.
+- Real recording replay: 23:02 one refined discovery count 12
+  (`استغفر الله العظيم ان الله غفور رحيم`); 23:10 one discovery count 17 with
+  the same full label; 22:57 zero discoveries and only
+  `istighfar-alazim-plain=2`.
+- Release miner benchmark: 1.039ms per 600-char rolling buffer.
+- Final `./build.sh`: green; both universal slices verified minos 14.0 / sdk
+  27.2 and the stable `Dhikr Development` signature.
+
 Measured Phase 5 evidence (2026-11-27):
 - Final `swift test`: 158/158 passing. Phase 4 added eight persistence and
   restore/rehydrate tests over the Phase 3 baseline of 147; three later tests

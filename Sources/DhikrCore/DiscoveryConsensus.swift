@@ -22,6 +22,18 @@ public struct DiscoveryConsensus: Sendable {
         var converged: Bool
     }
 
+    public struct Snapshot: Equatable, Sendable {
+        public let locked: Bool
+        public let converged: Bool
+        public let samples: [String]
+
+        public init(locked: Bool, converged: Bool, samples: [String]) {
+            self.locked = locked
+            self.converged = converged
+            self.samples = samples
+        }
+    }
+
     public let maxSamples: Int
     private var entries: [String: Entry] = [:]
 
@@ -53,6 +65,26 @@ public struct DiscoveryConsensus: Sendable {
             entry.samples.removeFirst(entry.samples.count - maxSamples)
         }
         entry.samplesSinceRevision += 1
+        entries[id] = entry
+    }
+
+    public func snapshot(for id: String) -> Snapshot? {
+        guard let entry = entries[id] else { return nil }
+        return Snapshot(
+            locked: entry.locked,
+            converged: entry.converged,
+            samples: entry.samples.map(\.spaced)
+        )
+    }
+
+    /// Restore consensus control state after a session reload. This is not a
+    /// fresh seed: explicit user locks and convergence decisions must survive
+    /// End → Resume exactly as auditory evidence does.
+    public mutating func restore(id: String, arabic: String, samples: [String], locked: Bool, converged: Bool) {
+        seed(id: id, arabic: arabic, occurrenceTexts: samples.isEmpty ? [arabic] : samples)
+        guard var entry = entries[id] else { return }
+        entry.locked = locked
+        entry.converged = converged
         entries[id] = entry
     }
 
@@ -147,8 +179,7 @@ public struct DiscoveryConsensus: Sendable {
               !RepetitionMiner.isSelfHarmonic(proposedScalars, config: config),
               !RepetitionMiner.isKnownTemplate(proposedScalars, knownCompactForms: knownLibraryCompactForms, config: config) else { return nil }
 
-        if tailExtension == nil,
-           !passesAntiOscillationHysteresis(proposed: proposed, current: entry.currentArabic, samples: entry.samples) {
+        if !passesAntiOscillationHysteresis(proposed: proposed, current: entry.currentArabic, samples: effectiveSamples) {
             return nil
         }
 
@@ -186,7 +217,8 @@ public struct DiscoveryConsensus: Sendable {
         let shorterScalars = Array(shorterCompact.utf16)
         let longerScalars = Array(longerCompact.utf16)
         let fullSim = 1.0 - Double(RepetitionMiner.editDistance(shorterScalars, longerScalars)) / Double(longerScalars.count)
-        if fullSim >= 0.72 { return true }
+        if fullSim >= 0.72,
+           !hasSemanticSingleWordSubstitution(candidateWords, existingWords) { return true }
 
         let tolerance = max(4, shorterCompact.count / 3)
         let doubled = longerWords + longerWords
@@ -205,6 +237,23 @@ public struct DiscoveryConsensus: Sendable {
         guard bestDistance != Int.max else { return false }
         let containmentSim = 1.0 - Double(bestDistance) / Double(shorterCompact.count)
         return containmentSim >= 0.86
+    }
+
+    /// A single low-similarity content-word substitution can carry all of the
+    /// raw edit distance while changing the supplication's meaning (for example
+    /// الجنة versus الهدى). ASR blur usually affects short clitics or isolated
+    /// characters; do not collapse distinct final objects merely because they
+    /// share a long liturgical prefix.
+    private static func hasSemanticSingleWordSubstitution(_ lhs: [String], _ rhs: [String]) -> Bool {
+        guard lhs.count == rhs.count else { return false }
+        let differing = lhs.indices.filter { lhs[$0] != rhs[$0] }
+        guard differing.count == 1, let index = differing.first else { return false }
+        let a = ArabicNormalize.compact(lhs[index])
+        let b = ArabicNormalize.compact(rhs[index])
+        guard a.count >= 4, b.count >= 4 else { return false }
+        let dist = RepetitionMiner.editDistance(Array(a.utf16), Array(b.utf16))
+        let sim = 1.0 - Double(dist) / Double(max(a.count, b.count))
+        return sim < 0.70
     }
 
     private func makeSample(_ text: String, trailingGap: String?, currentCompactLength: Int) -> Sample {
@@ -234,8 +283,18 @@ public struct DiscoveryConsensus: Sendable {
 
         let tailCompact = ArabicNormalize.compact(tailMedoid)
         let currentCompact = ArabicNormalize.compact(entry.currentArabic)
-        guard !tailCompact.isEmpty, !currentCompact.isEmpty else { return nil }
-        if fuzzyPrefix(tailCompact, of: currentCompact, config: config) { return nil }
+        guard tailCompact.count >= 2, !currentCompact.isEmpty else { return nil }
+        var openings = [tailCompact]
+        if let first = tailCompact.first, first == "و" || first == "ف" {
+            let stripped = String(tailCompact.dropFirst())
+            if !stripped.isEmpty { openings.append(stripped) }
+        }
+        // A trailing gap is evidence for a dropped tail, never for the opening
+        // of the next repetition. Glued واستغفر/فاستغفر rotation fragments must
+        // not recreate A+prefix(A) through consensus after the miner rejected it.
+        for opening in openings where fuzzyPrefix(opening, of: currentCompact, config: config) {
+            return nil
+        }
         return tailMedoid
     }
 

@@ -227,8 +227,10 @@ func printFreeformSummary(
         }
 
         var engine = SessionEngine(single: dhikr, target: 999)
+        // Corpus expectations must not depend on the operator's mutable custom
+        // library; production user-library behavior is exercised separately.
         let ffPipeline: FreeformDetectionPipeline? = freeformMode
-            ? FreeformDetectionPipeline(libraryAdhkar: DhikrLibrary.adhkar, openSetEnabled: openSetEnabled)
+            ? FreeformDetectionPipeline(libraryAdhkar: DhikrLibrary.builtinAdhkar, openSetEnabled: openSetEnabled)
             : nil
         var discoveredPatterns: [DiscoveredPattern] = []
         var overlay = LiveCountOverlay()

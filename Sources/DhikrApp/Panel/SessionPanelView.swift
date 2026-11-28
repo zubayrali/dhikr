@@ -740,6 +740,27 @@ struct SessionPanelView: View {
                 .padding(.vertical, 2)
             }
 
+            // Context-menu edits are chip-scoped, not active-block-scoped. The
+            // editor therefore lives below the totals strip so a non-active
+            // discovered chip can actually be corrected.
+            if let ff = controller.freeform,
+               let editingId = editingDiscoveredId,
+               ff.totalsByDhikr[editingId] != nil,
+               ff.blocks.first(where: { $0.id == ff.activeBlockId })?.dhikrId != editingId {
+                HStack(spacing: 6) {
+                    TextField("Phrase", text: $editingDiscoveredDraft)
+                        .textFieldStyle(.roundedBorder)
+                        .environment(\.layoutDirection, .rightToLeft)
+                    Button("Apply") {
+                        controller.editDiscoveredArabic(discoveredId: editingId, arabic: editingDiscoveredDraft)
+                        editingDiscoveredId = nil
+                    }
+                    .disabled(ArabicNormalize.compact(editingDiscoveredDraft).count < CandidateExtractor.minimumFormLength)
+                    Button("Cancel") { editingDiscoveredId = nil }
+                }
+                .controlSize(.small)
+            }
+
             HStack(spacing: 10) {
                 Button(action: { controller.endSession() }) {
                     Label("End", systemImage: "stop.fill")

@@ -159,7 +159,7 @@ final class OpenSetRepetitionTests: XCTestCase {
         let exact = "رب زدني علما"
         let insertion = "رب زدنيي علما"
         let deletion = "رب زدن علما"
-        let text = [exact, insertion, exact, deletion].joined(separator: " ")
+        let text = [exact, deletion, exact, insertion].joined(separator: " ")
         let buffer = makeBuffer(segments: [(text, 0)])
 
         let pattern = RepetitionMiner.mine(buffer: buffer, knownCompactForms: [])
@@ -266,6 +266,36 @@ final class OpenSetRepetitionTests: XCTestCase {
         let pattern = RepetitionMiner.mine(buffer: buffer, knownCompactForms: [])
 
         XCTAssertEqual(pattern?.arabic, full)
+        XCTAssertEqual(pattern?.occurrences.count, 3)
+    }
+
+
+    func testMinerSelectsFullPhraseWhenTrailingPartialMissesOnlyTwoCharacters() {
+        let full = "رب زدني علما نافعا وارزقني فهما ويقينا يا"
+        let partial = "رب زدني علما نافعا وارزقني فهما ويقينا"
+        XCTAssertEqual(ArabicNormalize.compact(full).count, 34)
+        XCTAssertEqual(ArabicNormalize.compact(partial).count, 32)
+        let text = [full, full, full, partial].joined(separator: " ")
+        let buffer = makeBuffer(segments: [(text, 0)])
+
+        let pattern = RepetitionMiner.mine(buffer: buffer, knownCompactForms: [])
+
+        XCTAssertEqual(pattern?.arabic, ArabicNormalize.normalize(full))
+        XCTAssertEqual(pattern?.occurrences.count, 3)
+    }
+
+
+    func testMinerSelectsFullPhraseWhenTrailingPartialMissesOnlyOneCharacter() {
+        let full = "رب زدني علما نافعا وارزقني فهما ويقينا يا"
+        let partial = "رب زدني علما نافعا وارزقني فهما ويقينا ي"
+        XCTAssertEqual(ArabicNormalize.compact(full).count, 34)
+        XCTAssertEqual(ArabicNormalize.compact(partial).count, 33)
+        let text = [full, full, full, partial].joined(separator: " ")
+        let buffer = makeBuffer(segments: [(text, 0)])
+
+        let pattern = RepetitionMiner.mine(buffer: buffer, knownCompactForms: [])
+
+        XCTAssertEqual(pattern?.arabic, ArabicNormalize.normalize(full))
         XCTAssertEqual(pattern?.occurrences.count, 3)
     }
 
@@ -547,7 +577,7 @@ final class OpenSetRepetitionTests: XCTestCase {
     }
 
     func testMumbledIstighfarDoesNotPromoteRepeatedStemHarmonic() {
-        let pipeline = FreeformDetectionPipeline(libraryAdhkar: DhikrLibrary.adhkar)
+        let pipeline = FreeformDetectionPipeline(libraryAdhkar: DhikrLibrary.builtinAdhkar)
         _ = pipeline.ingestFinal(text: "استغفر الله استغفر الله استغفر الله استغفر", at: 4.91)
         _ = pipeline.ingestFinal(text: "استغفر الله استغفر مستغفرك استغفر", at: 11.06)
         let result = pipeline.ingestFinal(text: "استغفر استغفر استغفر", at: 15.09)
@@ -598,6 +628,29 @@ final class OpenSetRepetitionTests: XCTestCase {
         XCTAssertEqual(pipeline.engine.blocks.count, 1, "low coverage must feed the intact superphrase, not a library block")
     }
 
+
+    func testLibraryToUnknownStraddleDoesNotMintShiftedCrossBoundaryDiscovery() {
+        let subhanallah = Dhikr(id: "subhanallah", arabic: "سبحان الله", transliteration: "", defaultTarget: 33)
+        let pipeline = FreeformDetectionPipeline(libraryAdhkar: [subhanallah])
+        let first = pipeline.ingestFinal(
+            text: "سبحان الله سبحان الله سبحان الله سبحان الله سبحان الله سبحان الله رب زدني علما",
+            at: 14.05
+        )
+
+        XCTAssertNil(first.newlyDiscovered)
+        XCTAssertEqual(pipeline.engine.totalsByDhikr["subhanallah"], 6)
+        XCTAssertTrue(pipeline.discoveredAdhkar.isEmpty)
+
+        let second = pipeline.ingestFinal(
+            text: Array(repeating: "رب زدني علما", count: 7).joined(separator: " "),
+            at: 25.06
+        )
+
+        XCTAssertEqual(second.newlyDiscovered?.arabic, "رب زدني علما")
+        XCTAssertEqual(pipeline.discoveredAdhkar.count, 1)
+        XCTAssertEqual(pipeline.engine.totalsByDhikr["subhanallah"], 6)
+    }
+
     func testPipelineCountsLongDiscoveryAcrossForcedCapTranscriptBoundaries() {
         let pipeline = FreeformDetectionPipeline(libraryAdhkar: [])
         let segments = [
@@ -643,8 +696,22 @@ final class OpenSetRepetitionTests: XCTestCase {
     }
     // MARK: - Discovery quality pipeline integration
 
+
+    func testSession2310FirstSegmentMinerSelectsFundamentalDespiteLibraryPrefix() {
+        let seg = "استغفر الله العظيم ان الله غفور رحيم استغفر الله العظيم ان الله غفور رحيم استغفر الله العظيم ان الله غفور رحيم فاستغفر الله العظيم ان الله"
+        let buffer = makeBuffer(segments: [(seg, 0)])
+
+        let pattern = RepetitionMiner.mine(
+            buffer: buffer,
+            knownCompactForms: DhikrLibrary.builtinAdhkar.flatMap(\.compactForms)
+        )
+
+        XCTAssertEqual(pattern?.arabic, "استغفر الله العظيم ان الله غفور رحيم")
+        XCTAssertEqual(pattern?.occurrences.count, 3)
+    }
+
     func testSession2302TranscriptsSelfCorrectWithoutDuplicateFragmentation() {
-        let pipeline = FreeformDetectionPipeline(libraryAdhkar: DhikrLibrary.adhkar)
+        let pipeline = FreeformDetectionPipeline(libraryAdhkar: DhikrLibrary.builtinAdhkar)
         let segments: [(String, TimeInterval, Bool)] = [
             ("واستغفر الله العظيم ان الله غفور رحيم استغفر الله العظيم الا الله غفور استغفر الله العظيم الا الله", 14.61, false),
             ("غفور واستغفر الله العظيم ان الله غفور رحيم استغفر الله العظيم ان الله غفور رحيم واستغفر الله العظيم", 26.90, true),
@@ -667,7 +734,7 @@ final class OpenSetRepetitionTests: XCTestCase {
     }
 
     func testSession2310TranscriptsDiscoverFundamentalPhraseAndCountAccurately() {
-        let pipeline = FreeformDetectionPipeline(libraryAdhkar: DhikrLibrary.adhkar)
+        let pipeline = FreeformDetectionPipeline(libraryAdhkar: DhikrLibrary.builtinAdhkar)
         let segments: [(String, TimeInterval, Bool)] = [
             ("استغفر الله العظيم ان الله غفور رحيم استغفر الله العظيم ان الله غفور رحيم استغفر الله العظيم ان الله غفور رحيم فاستغفر الله العظيم ان الله", 15.06, false),
             ("الرحيم استغفر الله العظيم ان الله غفور رحيم استغفر وكالعظيم ان الله غفور", 21.48, true),
@@ -689,7 +756,7 @@ final class OpenSetRepetitionTests: XCTestCase {
     }
 
     func testSession2257NegativeControlProducesZeroDiscoveries() {
-        let pipeline = FreeformDetectionPipeline(libraryAdhkar: DhikrLibrary.adhkar)
+        let pipeline = FreeformDetectionPipeline(libraryAdhkar: DhikrLibrary.builtinAdhkar)
         let segments: [(String, TimeInterval)] = [
             ("فاستغفر الله العظيم رب رحيم استغناء", 9.75),
             ("استغفر الله على اي منف الله", 19.73),
@@ -730,6 +797,72 @@ final class OpenSetRepetitionTests: XCTestCase {
         XCTAssertNil(pipeline.discoveredAdhkar[d2.id])
         XCTAssertEqual(pipeline.engine.totalsByDhikr[d1.id], 5)
         XCTAssertNil(pipeline.engine.totalsByDhikr[d2.id])
+    }
+
+    func testHighCoverageShortSuperPhraseMinesBeforeLibraryPrefixColdStart() {
+        let subhanallah = Dhikr(id: "subhanallah", arabic: "سبحان الله", transliteration: "", defaultTarget: 33)
+        let pipeline = FreeformDetectionPipeline(libraryAdhkar: [subhanallah])
+        let superPhrase = "سبحان الله عدد"
+
+        let result = pipeline.ingestFinal(text: Array(repeating: superPhrase, count: 3).joined(separator: " "), at: 0)
+
+        XCTAssertNotNil(result.newlyDiscovered)
+        XCTAssertEqual(pipeline.engine.blocks.count, 1)
+        XCTAssertNil(pipeline.engine.totalsByDhikr["subhanallah"], "short high-coverage superphrase must not open a premature prefix block")
+    }
+
+    func testAutoMergeDoesNotDoubleCountOccurrencesAlreadyCommittedAsShorterNeedle() {
+        let pipeline = FreeformDetectionPipeline(libraryAdhkar: [])
+        let short = "رب زدني علما"
+        let long = "رب زدني علما خير"
+        let first = pipeline.ingestFinal(text: Array(repeating: short, count: 3).joined(separator: " "), at: 0)
+        let id = first.newlyDiscovered!.id
+
+        _ = pipeline.ingestFinal(text: "كلام \(long) سمعتها \(long)", at: 5)
+        let result = pipeline.ingestFinal(text: "قرانا \(long) كلام", at: 10)
+
+        XCTAssertEqual(result.mergedInto, id)
+        XCTAssertEqual(pipeline.discoveredAdhkar.count, 1)
+        XCTAssertEqual(pipeline.engine.totalsByDhikr[id], 6, "three original reps plus three longer reps; already-committed containment matches must not be counted twice")
+    }
+
+    func testReminingOriginalBirthSurfaceDoesNotOverwriteManualLock() {
+        let pipeline = FreeformDetectionPipeline(libraryAdhkar: [])
+        let original = "رب زدني علما"
+        let first = pipeline.ingestFinal(text: Array(repeating: original, count: 3).joined(separator: " "), at: 0)
+        let id = first.newlyDiscovered!.id
+        let corrected = "لا اله الا الله محمد رسول الله"
+        XCTAssertTrue(pipeline.updateDiscoveredArabic(id: id, arabic: corrected))
+
+        let second = pipeline.ingestFinal(text: Array(repeating: original, count: 3).joined(separator: " "), at: 5)
+
+        XCTAssertNil(second.newlyDiscovered)
+        XCTAssertEqual(pipeline.discoveredAdhkar.count, 1)
+        XCTAssertEqual(pipeline.displayArabic(for: id), corrected)
+        XCTAssertEqual(pipeline.discoverySnapshot(for: id)?.locked, true)
+    }
+
+    func testRestoredDiscoveryPreservesManualLockState() {
+        let original = FreeformDetectionPipeline(libraryAdhkar: [])
+        let first = original.ingestFinal(text: Array(repeating: "رب زدني علما", count: 3).joined(separator: " "), at: 0)
+        let id = first.newlyDiscovered!.id
+        XCTAssertTrue(original.updateDiscoveredArabic(id: id, arabic: "رب زدني علما نافعا"))
+        let snapshot = original.discoverySnapshot(for: id)
+        let block = FreeformBlock(
+            id: 1,
+            dhikrId: id,
+            count: 3,
+            discoveredArabic: original.displayArabic(for: id),
+            discoveryLocked: snapshot?.locked,
+            discoveryConverged: snapshot?.converged,
+            discoverySamples: snapshot?.samples,
+            discoveryBirthCompacts: original.discoveryBirthCompacts(for: id)
+        )
+
+        let restored = FreeformDetectionPipeline(libraryAdhkar: [], restoring: [block])
+
+        XCTAssertEqual(restored.discoverySnapshot(for: id)?.locked, true)
+        XCTAssertEqual(restored.displayArabic(for: id), "رب زدني علما نافعا")
     }
 
 }

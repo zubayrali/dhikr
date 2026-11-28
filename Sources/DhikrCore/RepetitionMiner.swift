@@ -244,6 +244,14 @@ public enum RepetitionMiner {
         requiredK: Int,
         config: Config
     ) -> [Occurrence]? {
+        // A fuzzy match that ends exactly at the rolling buffer's frontier and
+        // consumed less than the needle is ambiguous: it may be ASR deletion
+        // blur, but in forced-cap audio it is often simply the truncated prefix
+        // of the next repetition. Do not count it until continuation evidence
+        // arrives; interior deletion blur remains countable.
+        let matches = matches.filter {
+            ($0.range.upperBound - $0.range.lowerBound) >= templateLength || $0.range.upperBound < buffer.compactCount
+        }
         guard !matches.isEmpty else { return nil }
         let maxCharGap = max(4, Int(Double(templateLength) * config.maxInterRepGapRatio))
         var best: [Occurrence]?
@@ -323,7 +331,12 @@ public enum RepetitionMiner {
                firstIndex(of: template, in: formScalars + formScalars) != nil {
                 return true
             }
-            if substringEditDistance(template, in: formScalars + formScalars) <= containmentBudget {
+            // Doubled-form containment is meaningful for equal-length cyclic
+            // rotations and for tiny cyclic/conjunction overhangs. A materially
+            // longer super-phrase must remain discoverable: wrapped pieces of a
+            // shorter needle are not evidence that its tail is a duplicate.
+            if ratio <= 1.15,
+               substringEditDistance(template, in: formScalars + formScalars) <= containmentBudget {
                 return true
             }
         }
@@ -488,7 +501,6 @@ public enum RepetitionMiner {
         candidates.filter { short in
             for long in candidates where long.length > short.length {
                 guard long.occurrences.count >= max(2, short.occurrences.count - 1),
-                      long.spanCoverage >= short.spanCoverage + 0.05,
                       short.occurrences.count >= 2 else { continue }
 
                 let budget = DhikrMatcher.maxDistance(
@@ -516,7 +528,21 @@ public enum RepetitionMiner {
                     let upper = min(occurrence.range.upperBound, prefixSpan.upperBound)
                     if upper > lower { overlapChars += upper - lower }
                 }
-                if Double(overlapChars) / Double(prefixSpan.upperBound - prefixSpan.lowerBound) >= 0.80 {
+                guard Double(overlapChars) / Double(prefixSpan.upperBound - prefixSpan.lowerBound) >= 0.80 else { continue }
+
+                // If the longer candidate also explains the short candidate's
+                // final occurrence, the short form is not evidence of a forced
+                // trailing truncation — it may simply be deletion blur inside a
+                // complete final repetition. Only a final short occurrence left
+                // unexplained by the intact unit is dominated as a prefix.
+                let extraRange = short.occurrences.last!.range
+                var extraOverlap = 0
+                for occurrence in long.occurrences {
+                    let lower = max(occurrence.range.lowerBound, extraRange.lowerBound)
+                    let upper = min(occurrence.range.upperBound, extraRange.upperBound)
+                    if upper > lower { extraOverlap += upper - lower }
+                }
+                if Double(extraOverlap) / Double(max(1, extraRange.upperBound - extraRange.lowerBound)) < 0.80 {
                     return false
                 }
             }
@@ -535,6 +561,58 @@ public enum RepetitionMiner {
         }
     }
 
+
+    /// Independent self-structure guard for A + prefix(A). Pairwise harmonic
+    /// suppression can miss this shape when the fundamental unit is itself
+    /// excluded from candidacy (for example because it contains a library prefix
+    /// or because the forced cap produced the super-period first). A genuine
+    /// compound is protected by strict repetition dominance measured in the
+    /// whole rolling buffer: its prefix does not independently recur more often
+    /// than the compound unit.
+    private static func isSelfPeriodicRunOn(_ candidate: CandidatePattern, in bufferScalars: [UInt16], config: Config) -> Bool {
+        let maxUnitLength = (candidate.length * 2) / 3
+        guard maxUnitLength >= config.minCompactLength else { return false }
+        for unitLength in config.minCompactLength...maxUnitLength {
+            let unit = Array(candidate.template.prefix(unitLength))
+            var rem = Array(candidate.template.dropFirst(unitLength))
+            guard !rem.isEmpty else { continue }
+            if rem.count >= 5, let first = rem.first, first == 0x0648 || first == 0x0641 {
+                rem.removeFirst()
+            }
+            guard !rem.isEmpty else { continue }
+
+            var periodic: [UInt16] = []
+            periodic.reserveCapacity(unitLength * ((rem.count / unitLength) + 2))
+            for _ in 0..<((rem.count / unitLength) + 2) { periodic.append(contentsOf: unit) }
+            let remBudget = max(
+                rem.count >= 6 ? 1 : 0,
+                DhikrMatcher.maxDistance(forTargetLength: rem.count, baseSimilarity: config.discoveryBaseSimilarity)
+            )
+            var remScratch = [Int](repeating: 0, count: 2 * (rem.count + 1))
+            let remWindowLen = min(periodic.count, rem.count + remBudget + 1)
+            guard remWindowLen > 0,
+                  let (remDist, remConsumed) = CandidateExtractor.alignAtStart(
+                      text: periodic,
+                      textStart: 0,
+                      windowLen: remWindowLen,
+                      needle: rem,
+                      budget: remBudget,
+                      scratch: &remScratch,
+                      cols: rem.count + 1
+                  ),
+                  remDist <= remBudget,
+                  abs(remConsumed - rem.count) <= max(1, remBudget) else { continue }
+
+            let unitBudget = DhikrMatcher.maxDistance(
+                forTargetLength: unitLength,
+                baseSimilarity: config.discoveryBaseSimilarity
+            )
+            let unitOccurrences = fuzzyOccurrences(template: unit, in: bufferScalars, budget: unitBudget)
+            if unitOccurrences.count > candidate.occurrences.count { return true }
+        }
+        return false
+    }
+
     private static func makeDiscoveredPattern(from winner: CandidatePattern, buffer: RollingTranscriptBuffer, knownCompactForms: [String], config: Config) -> DiscoveredPattern? {
         struct LabelCandidate {
             var range: Range<Int>
@@ -543,6 +621,8 @@ public enum RepetitionMiner {
             var compactScalars: [UInt16]
             var boundaryScore: Int
         }
+
+        guard !isSelfPeriodicRunOn(winner, in: buffer.scalars, config: config) else { return nil }
 
         var labels: [LabelCandidate] = []
         labels.reserveCapacity(winner.occurrences.count)

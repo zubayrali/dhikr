@@ -626,11 +626,17 @@ final class SessionController: ObservableObject {
                 lastActiveAt: Date(),
                 mode: "freeform",
                 freeformBlocks: ff.blocks.map { block in
-                    FreeformBlock(
+                    let discovered = pipeline.isDiscovered(block.dhikrId)
+                    let snapshot = discovered ? pipeline.discoverySnapshot(for: block.dhikrId) : nil
+                    return FreeformBlock(
                         id: block.id,
                         dhikrId: block.dhikrId,
                         count: block.count,
-                        discoveredArabic: pipeline.isDiscovered(block.dhikrId) ? pipeline.displayArabic(for: block.dhikrId) : nil
+                        discoveredArabic: discovered ? pipeline.displayArabic(for: block.dhikrId) : nil,
+                        discoveryLocked: snapshot?.locked,
+                        discoveryConverged: snapshot?.converged,
+                        discoverySamples: snapshot?.samples,
+                        discoveryBirthCompacts: discovered ? pipeline.discoveryBirthCompacts(for: block.dhikrId) : nil
                     )
                 },
                 freeformLoggedTotals: freeformLoggedWatermark)

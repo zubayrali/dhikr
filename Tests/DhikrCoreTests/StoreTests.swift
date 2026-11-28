@@ -220,4 +220,36 @@ final class StoreTests: XCTestCase {
         XCTAssertEqual(watermark["discovered-b"], 11)
     }
 
+    func testDiscoveryConsensusMetadataRoundTripsThroughUnfinishedSession() throws {
+        let store = tempStore()
+        let block = FreeformBlock(
+            id: 1,
+            dhikrId: "discovered-abc123",
+            count: 8,
+            discoveredArabic: "رب زدني علما نافعا",
+            discoveryLocked: true,
+            discoveryConverged: false,
+            discoverySamples: ["رب زدني علما", "رب زدني علما نافعا"],
+            discoveryBirthCompacts: [ArabicNormalize.compact("رب زدني علما")]
+        )
+        let session = PersistedSession(
+            setId: "freeform",
+            setName: "Free listening",
+            counts: [],
+            targets: [],
+            currentStep: 0,
+            startedAt: Date(timeIntervalSince1970: 100),
+            lastActiveAt: Date(timeIntervalSince1970: 200),
+            mode: "freeform",
+            freeformBlocks: [block],
+            freeformLoggedTotals: ["discovered-abc123": 4]
+        )
+
+        store.saveUnfinished(session)
+
+        XCTAssertEqual(store.loadUnfinished(), session)
+        XCTAssertEqual(store.loadUnfinished()?.freeformBlocks?.first?.discoveryLocked, true)
+        XCTAssertEqual(store.loadUnfinished()?.freeformBlocks?.first?.discoverySamples?.count, 2)
+    }
+
 }

@@ -41,6 +41,16 @@ public final class FreeformDetectionPipeline {
     private var cumulativeCompactChars = 0
     private var ingestedIntervals: [(dhikrId: String, range: Range<Int>)] = []
     private let stitchCarryoverCompactChars = 120
+    private var discoveryBirthCompacts: [String: [String]] = [:]
+
+    /// Decode evidence that already became committed session evidence. Rolling
+    /// buffer offsets are unstable across drains/eviction, so duplicate birth
+    /// accounting uses timestamped word-bounded text provenance instead.
+    private struct CommittedMatch: Equatable, Sendable {
+        var time: TimeInterval
+        var compact: String
+    }
+    private var committedMatches: [CommittedMatch] = []
 
     private struct FinalDecode {
         var ingestPath: [DecodedInterval]
@@ -72,7 +82,19 @@ public final class FreeformDetectionPipeline {
         }
         self.discoveredAdhkar = restoredDiscoveries
         for (id, dhikr) in restoredDiscoveries {
-            consensus.seed(id: id, arabic: dhikr.arabic, occurrenceTexts: [dhikr.arabic])
+            let stateBlock = blocks.first(where: { $0.dhikrId == id })
+            consensus.restore(
+                id: id,
+                arabic: dhikr.arabic,
+                samples: stateBlock?.discoverySamples ?? [dhikr.arabic],
+                locked: stateBlock?.discoveryLocked ?? false,
+                converged: stateBlock?.discoveryConverged ?? false
+            )
+            if let aliases = stateBlock?.discoveryBirthCompacts, !aliases.isEmpty {
+                discoveryBirthCompacts[id] = aliases
+            } else {
+                discoveryBirthCompacts[id] = [ArabicNormalize.compact(dhikr.arabic)]
+            }
         }
         self.openSetEnabled = openSetEnabled
         self.minerConfig = minerConfig
@@ -99,15 +121,45 @@ public final class FreeformDetectionPipeline {
         var appendedForPrecommitMining = false
         var segmentStartInBuffer = 0
 
-        if openSetEnabled && coverage < 0.60 {
-            buffer.append(normalizedText: norm, at: time)
-            appendedForPrecommitMining = true
-            segmentStartInBuffer = max(0, buffer.compactCount - scalars.count)
+        // Exact high-coverage library text must commit normally; however, while
+        // no block is active a high-coverage short super-phrase is still only a
+        // hypothesis. Mining before the cold-start gate is what prevents its
+        // library prefix from opening the wrong block first. Near-total coverage
+        // (>=0.95) is treated as explained library text rather than residual.
+        if openSetEnabled && (coverage < 0.60 || (engine.activeBlockId == nil && coverage < 0.95)) {
+            // High-coverage library text is mined on a speculative copy. If it
+            // does not produce a super-phrase, only its unexplained residual may
+            // enter the rolling buffer; retaining the whole stitched/capped
+            // segment would duplicate carryover and manufacture cross-boundary
+            // pseudo-repetitions. Low-coverage text is mostly unknown evidence
+            // and is retained in full either way.
+            var speculativeBuffer = buffer
+            speculativeBuffer.append(normalizedText: norm, at: time)
+            segmentStartInBuffer = max(0, speculativeBuffer.compactCount - scalars.count)
             pattern = RepetitionMiner.mine(
-                buffer: buffer,
-                knownCompactForms: allAdhkar().flatMap(\.compactForms),
+                buffer: speculativeBuffer,
+                knownCompactForms: knownMiningCompactForms(),
                 config: minerConfig
             )
+            var rejectedCrossBoundaryTheft = false
+            if let mined = pattern,
+               !patternRespectsDecodedIntervals(
+                   mined,
+                   path: path,
+                   segmentStartInBuffer: segmentStartInBuffer,
+                   segmentLength: scalars.count
+               ) {
+                // A shifted window inside repeated library text can look like a
+                // long repeated template once a few unknown tail words arrive.
+                // That is cross-boundary theft, not a super-phrase: reject it
+                // conservatively and let the library decode commit normally.
+                pattern = nil
+                rejectedCrossBoundaryTheft = true
+            }
+            if pattern != nil || (coverage < 0.60 && !rejectedCrossBoundaryTheft) {
+                buffer = speculativeBuffer
+                appendedForPrecommitMining = true
+            }
             if let pattern {
                 committedPath = filterSubsumedIntervals(
                     path,
@@ -119,6 +171,7 @@ public final class FreeformDetectionPipeline {
         }
 
         engine.ingestFinal(intervals: committedPath, at: time)
+        recordCommittedMatches(committedPath, normalizedText: norm, compactLength: scalars.count, at: time)
         advanceStitchingState(appending: scalars)
         guard openSetEnabled else {
             return IngestResult(decodedPath: committedPath, newlyDiscovered: nil, hadActivity: !committedPath.isEmpty)
@@ -128,12 +181,12 @@ public final class FreeformDetectionPipeline {
             updateRollingBuffer(normalizedText: norm, compactLength: scalars.count, coverageRanges: finalDecode.coverageRanges, at: time)
             pattern = RepetitionMiner.mine(
                 buffer: buffer,
-                knownCompactForms: allAdhkar().flatMap(\.compactForms),
+                knownCompactForms: knownMiningCompactForms(),
                 config: minerConfig
             )
         }
 
-        for (id, refined) in recordConsensusEvidence(finalDecode: finalDecode, normalizedText: norm, compactLength: scalars.count) {
+        for (id, refined) in recordConsensusEvidence(finalDecode: finalDecode, committedPath: committedPath, normalizedText: norm, compactLength: scalars.count) {
             refinedDiscoveries[id] = refined
         }
 
@@ -147,12 +200,47 @@ public final class FreeformDetectionPipeline {
             )
         }
 
+        // The deterministic birth hash can recur after a refinement or manual
+        // correction. That is additional evidence for the same ephemeral unit,
+        // never authority to overwrite a lock or delete/reseed its consensus.
+        if discoveredAdhkar[pattern.id] != nil {
+            engine.clearPending()
+            let additionalCount = uncommittedOccurrenceCount(pattern)
+            if additionalCount > 0 {
+                engine.addDiscoveredReps(dhikrId: pattern.id, count: additionalCount)
+            }
+            for text in pattern.occurrenceTexts {
+                consensus.recordOccurrence(id: pattern.id, matchedText: text, trailingGap: nil)
+            }
+            if let refined = consensus.proposedRefinement(
+                for: pattern.id,
+                knownLibraryCompactForms: baseAdhkar.flatMap(\.compactForms),
+                config: minerConfig
+            ) {
+                replaceDiscoveredArabic(id: pattern.id, arabic: refined)
+                refinedDiscoveries[pattern.id] = refined
+                rebuildNeedles()
+            }
+            buffer.drainPrefix(upToCompactOffset: pattern.consumedUpTo)
+            return IngestResult(
+                decodedPath: committedPath,
+                newlyDiscovered: nil,
+                hadActivity: true,
+                refinedDiscoveries: refinedDiscoveries,
+                mergedInto: nil
+            )
+        }
+
         if let target = discoveredAdhkar.values.sorted(by: { $0.id < $1.id }).first(where: {
-            DiscoveryConsensus.shouldAutoMerge(candidateArabic: pattern.arabic, into: $0.arabic)
+            $0.id != pattern.id && DiscoveryConsensus.shouldAutoMerge(candidateArabic: pattern.arabic, into: $0.arabic)
         }) {
             engine.clearPending()
-            engine.addDiscoveredReps(dhikrId: target.id, count: pattern.occurrences.count)
+            let additionalCount = uncommittedOccurrenceCount(pattern)
+            if additionalCount > 0 {
+                engine.addDiscoveredReps(dhikrId: target.id, count: additionalCount)
+            }
             consensus.mergeSamples(from: pattern.id, into: target.id, incomingTexts: pattern.occurrenceTexts)
+            mergeBirthAliases(from: pattern.id, into: target.id, extraCompact: pattern.compact)
             if let refined = consensus.proposedRefinement(
                 for: target.id,
                 knownLibraryCompactForms: baseAdhkar.flatMap(\.compactForms),
@@ -160,6 +248,7 @@ public final class FreeformDetectionPipeline {
             ) {
                 replaceDiscoveredArabic(id: target.id, arabic: refined)
                 refinedDiscoveries[target.id] = refined
+                rebuildNeedles()
             }
             buffer.drainPrefix(upToCompactOffset: pattern.consumedUpTo)
             mergedInto = target.id
@@ -180,10 +269,12 @@ public final class FreeformDetectionPipeline {
             origin: .discovered
         )
         discoveredAdhkar[pattern.id] = ephemeral
+        discoveryBirthCompacts[pattern.id] = [pattern.compact]
         consensus.seed(id: pattern.id, arabic: pattern.arabic, occurrenceTexts: pattern.occurrenceTexts)
         rebuildNeedles()
         engine.clearPending()
-        engine.openDiscoveredBlock(dhikrId: pattern.id, initialCount: pattern.occurrences.count)
+        let initialCount = max(1, uncommittedOccurrenceCount(pattern))
+        engine.openDiscoveredBlock(dhikrId: pattern.id, initialCount: initialCount)
         buffer.drainPrefix(upToCompactOffset: pattern.consumedUpTo)
         return IngestResult(
             decodedPath: committedPath,
@@ -211,6 +302,7 @@ public final class FreeformDetectionPipeline {
     public func promoteDiscovered(from discoveredId: String, to savedDhikr: Dhikr) {
         guard discoveredAdhkar.removeValue(forKey: discoveredId) != nil else { return }
         consensus.remove(id: discoveredId)
+        discoveryBirthCompacts.removeValue(forKey: discoveredId)
         if let existingIndex = baseAdhkar.firstIndex(where: { $0.id == savedDhikr.id }) {
             baseAdhkar[existingIndex] = savedDhikr
         } else {
@@ -245,6 +337,7 @@ public final class FreeformDetectionPipeline {
               discoveredAdhkar[sourceId] != nil,
               discoveredAdhkar[targetId] != nil || baseAdhkar.contains(where: { $0.id == targetId }) else { return false }
         discoveredAdhkar.removeValue(forKey: sourceId)
+        mergeBirthAliases(from: sourceId, into: targetId, extraCompact: nil)
         if discoveredAdhkar[targetId] != nil {
             consensus.mergeSamples(from: sourceId, into: targetId, incomingTexts: [])
         } else {
@@ -253,6 +346,14 @@ public final class FreeformDetectionPipeline {
         engine.migrateBlock(from: sourceId, to: targetId)
         rebuildNeedles()
         return true
+    }
+
+    public func discoverySnapshot(for dhikrId: String) -> DiscoveryConsensus.Snapshot? {
+        consensus.snapshot(for: dhikrId)
+    }
+
+    public func discoveryBirthCompacts(for dhikrId: String) -> [String] {
+        discoveryBirthCompacts[dhikrId] ?? []
     }
 
     public func displayArabic(for dhikrId: String) -> String? {
@@ -360,6 +461,37 @@ public final class FreeformDetectionPipeline {
         return FreeformDecoder.decode(candidates: candidates)
     }
 
+    /// A legitimate super-phrase may contain a library prefix only at the
+    /// start of each occurrence (optionally after a one-character conjunction).
+    /// Substantial overlap anywhere else means repetition mining has wrapped or
+    /// shifted through a repeated library unit and stolen text across a boundary.
+    private func patternRespectsDecodedIntervals(
+        _ pattern: DiscoveredPattern,
+        path: [DecodedInterval],
+        segmentStartInBuffer: Int,
+        segmentLength: Int
+    ) -> Bool {
+        for occurrence in pattern.occurrences {
+            let occurrenceStart = occurrence.lowerBound - segmentStartInBuffer
+            let occurrenceEnd = occurrence.upperBound - segmentStartInBuffer
+            // Partial occurrences clipped by this segment cannot establish
+            // boundary alignment; earlier/later complete occurrences can.
+            guard occurrenceStart >= 0, occurrenceEnd <= segmentLength else { continue }
+            let occurrenceRange = occurrenceStart..<occurrenceEnd
+            for interval in path {
+                let intervalRange = interval.start..<interval.end
+                let overlap = min(occurrenceRange.upperBound, intervalRange.upperBound)
+                    - max(occurrenceRange.lowerBound, intervalRange.lowerBound)
+                guard overlap > 0 else { continue }
+                guard pattern.compact != interval.form,
+                      pattern.compact.hasPrefix(interval.form) else { return false }
+                let relativeStart = interval.start - occurrenceRange.lowerBound
+                guard relativeStart >= 0, relativeStart <= 1 else { return false }
+            }
+        }
+        return true
+    }
+
     private func filterSubsumedIntervals(
         _ path: [DecodedInterval],
         pattern: DiscoveredPattern,
@@ -386,22 +518,26 @@ public final class FreeformDetectionPipeline {
 
     private func recordConsensusEvidence(
         finalDecode: FinalDecode,
+        committedPath: [DecodedInterval],
         normalizedText norm: String,
         compactLength: Int
     ) -> [String: String] {
         var refined: [String: String] = [:]
         var touched = Set<String>()
         let words = wordSpans(normalizedText: norm)
+        var fullyWithinByKey: [String: Bool] = [:]
+        for (index, interval) in finalDecode.ingestPath.enumerated() where index < finalDecode.fullyWithinSegment.count {
+            fullyWithinByKey["\(interval.start):\(interval.end):\(interval.dhikrId)"] = finalDecode.fullyWithinSegment[index]
+        }
 
-        for (index, interval) in finalDecode.ingestPath.enumerated() {
+        for (index, interval) in committedPath.enumerated() {
             guard discoveredAdhkar[interval.dhikrId] != nil,
-                  index < finalDecode.fullyWithinSegment.count,
-                  finalDecode.fullyWithinSegment[index] else { continue }
+                  fullyWithinByKey["\(interval.start):\(interval.end):\(interval.dhikrId)"] == true else { continue }
             let matched = spacedText(compactRange: interval.start..<interval.end, wordSpans: words)
             guard !matched.isEmpty else { continue }
-            let nextStart = finalDecode.ingestPath.dropFirst(index + 1).first?.start ?? compactLength
+            let nextStart = committedPath.dropFirst(index + 1).first?.start ?? compactLength
             let gapEnd = max(interval.end, min(compactLength, nextStart))
-            let gap = gapEnd > interval.end ? spacedText(compactRange: interval.end..<gapEnd, wordSpans: words) : ""
+            let gap = gapEnd > interval.end ? strictlyContainedText(compactRange: interval.end..<gapEnd, wordSpans: words) : ""
             consensus.recordOccurrence(
                 id: interval.dhikrId,
                 matchedText: matched,
@@ -453,6 +589,16 @@ public final class FreeformDetectionPipeline {
 
     private func spacedText(compactRange: Range<Int>, wordSpans: [(word: String, range: Range<Int>)]) -> String {
         wordSpans.filter { $0.range.lowerBound < compactRange.upperBound && $0.range.upperBound > compactRange.lowerBound }
+            .map(\.word)
+            .joined(separator: " ")
+    }
+
+    /// Gap evidence must be strictly between matches. Outward snapping is right
+    /// for display labels but ambiguous for consensus: one uncovered character
+    /// inside glued واستغفر would otherwise turn the next repetition's opening
+    /// into a supposed dropped tail.
+    private func strictlyContainedText(compactRange: Range<Int>, wordSpans: [(word: String, range: Range<Int>)]) -> String {
+        wordSpans.filter { $0.range.lowerBound >= compactRange.lowerBound && $0.range.upperBound <= compactRange.upperBound }
             .map(\.word)
             .joined(separator: " ")
     }
@@ -529,6 +675,67 @@ public final class FreeformDetectionPipeline {
                 .map(\.word)
                 .joined(separator: " ")
         }.filter { !$0.isEmpty }
+    }
+
+    private func knownMiningCompactForms() -> [String] {
+        allAdhkar().flatMap(\.compactForms) + discoveryBirthCompacts.values.flatMap { $0 }
+    }
+
+    private func mergeBirthAliases(from sourceId: String, into targetId: String, extraCompact: String?) {
+        var aliases = discoveryBirthCompacts[targetId] ?? []
+        for compact in (discoveryBirthCompacts[sourceId] ?? []) + (extraCompact.map { [$0] } ?? []) where !compact.isEmpty && !aliases.contains(compact) {
+            aliases.append(compact)
+        }
+        if !aliases.isEmpty { discoveryBirthCompacts[targetId] = aliases }
+        discoveryBirthCompacts.removeValue(forKey: sourceId)
+    }
+
+    private func recordCommittedMatches(_ path: [DecodedInterval], normalizedText norm: String, compactLength: Int, at time: TimeInterval) {
+        guard !path.isEmpty else { return }
+        let words = wordSpans(normalizedText: norm)
+        for interval in path {
+            // Cold-start pending evidence is not yet a committed count. Once a
+            // block exists, all same-segment matches for that needle are
+            // represented either directly, retroactively, or through prefix
+            // absorption, so they must not be counted again by a later birth.
+            guard engine.blocks.contains(where: { $0.dhikrId == interval.dhikrId }) else { continue }
+            let text = spacedText(compactRange: interval.start..<interval.end, wordSpans: words)
+            let compact = ArabicNormalize.compact(text)
+            guard !compact.isEmpty else { continue }
+            committedMatches.append(CommittedMatch(time: time, compact: compact))
+        }
+        committedMatches = committedMatches.filter { time - $0.time <= 60 }
+        if committedMatches.count > 300 {
+            committedMatches.removeFirst(committedMatches.count - 300)
+        }
+    }
+
+    /// Count only mined occurrences that are not already represented by decoded
+    /// committed matches inside the rolling evidence window. A super-phrase may
+    /// contain an existing shorter needle; without this provenance subtraction
+    /// the same audio is counted once as the short needle and again at birth or
+    /// auto-merge of the longer unit.
+    private func uncommittedOccurrenceCount(_ pattern: DiscoveredPattern) -> Int {
+        var occurrenceEvidence: [(time: TimeInterval, compact: String)] = []
+        occurrenceEvidence.reserveCapacity(pattern.occurrences.count)
+        for range in pattern.occurrences {
+            guard let time = buffer.time(at: range.lowerBound) else { continue }
+            occurrenceEvidence.append((time, ArabicNormalize.compact(buffer.displayText(compactRange: range))))
+        }
+        let represented = committedMatches.filter { match in
+            occurrenceEvidence.contains { occurrence in
+                guard abs(occurrence.time - match.time) < 0.01 else { return false }
+                if occurrence.compact.contains(match.compact) { return true }
+                let matchScalars = Array(match.compact.utf16)
+                let occurrenceScalars = Array(occurrence.compact.utf16)
+                let budget = DhikrMatcher.maxDistance(
+                    forTargetLength: matchScalars.count,
+                    baseSimilarity: minerConfig.discoveryBaseSimilarity
+                )
+                return RepetitionMiner.substringEditDistance(matchScalars, in: occurrenceScalars) <= budget
+            }
+        }.count
+        return max(0, pattern.occurrences.count - represented)
     }
 
     private func allAdhkar() -> [Dhikr] {

@@ -60,12 +60,35 @@ public struct FreeformBlock: Codable, Sendable, Equatable {
     public let dhikrId: String
     public var count: Int
     public var discoveredArabic: String?
+    /// Ephemeral consensus control state is duplicated on each block of the
+    /// same discovery because the existing persistence schema is block-shaped.
+    /// Restore consumes the first non-nil value per dhikr id.
+    public var discoveryLocked: Bool?
+    public var discoveryConverged: Bool?
+    public var discoverySamples: [String]?
+    /// Original birth surfaces retained only as suppression aliases. They are
+    /// never user-library variants and never become independent discoveries
+    /// after refinement or manual correction.
+    public var discoveryBirthCompacts: [String]?
 
-    public init(id: Int, dhikrId: String, count: Int, discoveredArabic: String? = nil) {
+    public init(
+        id: Int,
+        dhikrId: String,
+        count: Int,
+        discoveredArabic: String? = nil,
+        discoveryLocked: Bool? = nil,
+        discoveryConverged: Bool? = nil,
+        discoverySamples: [String]? = nil,
+        discoveryBirthCompacts: [String]? = nil
+    ) {
         self.id = id
         self.dhikrId = dhikrId
         self.count = count
         self.discoveredArabic = discoveredArabic
+        self.discoveryLocked = discoveryLocked
+        self.discoveryConverged = discoveryConverged
+        self.discoverySamples = discoverySamples
+        self.discoveryBirthCompacts = discoveryBirthCompacts
     }
 }
 
