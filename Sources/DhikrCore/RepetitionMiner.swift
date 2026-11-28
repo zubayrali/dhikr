@@ -7,14 +7,16 @@ public struct DiscoveredPattern: Equatable, Sendable {
     public let occurrences: [Range<Int>]
     public let consumedUpTo: Int
     public let averageSimilarity: Double
+    public let occurrenceTexts: [String]
 
-    public init(id: String, arabic: String, compact: String, occurrences: [Range<Int>], consumedUpTo: Int, averageSimilarity: Double) {
+    public init(id: String, arabic: String, compact: String, occurrences: [Range<Int>], consumedUpTo: Int, averageSimilarity: Double, occurrenceTexts: [String] = []) {
         self.id = id
         self.arabic = arabic
         self.compact = compact
         self.occurrences = occurrences
         self.consumedUpTo = consumedUpTo
         self.averageSimilarity = averageSimilarity
+        self.occurrenceTexts = occurrenceTexts
     }
 }
 
@@ -151,9 +153,9 @@ public enum RepetitionMiner {
         }
 
         guard !survivors.isEmpty else { return nil }
-        let nonHarmonic = removeHarmonics(survivors, config: config)
+        let nonHarmonic = removeTruncatedPrefixes(removeHarmonics(survivors, config: config), config: config)
         for winner in rankedCandidates(nonHarmonic) {
-            if let pattern = makeDiscoveredPattern(from: winner, buffer: buffer, config: config) {
+            if let pattern = makeDiscoveredPattern(from: winner, buffer: buffer, knownCompactForms: knownCompactForms, config: config) {
                 return pattern
             }
         }
@@ -293,7 +295,7 @@ public enum RepetitionMiner {
         return best
     }
 
-    private static func isKnownTemplate(_ template: [UInt16], knownCompactForms: [String], config: Config) -> Bool {
+    static func isKnownTemplate(_ template: [UInt16], knownCompactForms: [String], config: Config) -> Bool {
         let templateCount = template.count
         for rawForm in knownCompactForms {
             let form = ArabicNormalize.compact(rawForm)
@@ -328,7 +330,7 @@ public enum RepetitionMiner {
         return false
     }
 
-    private static func isSelfHarmonic(_ template: [UInt16], config: Config) -> Bool {
+    static func isSelfHarmonic(_ template: [UInt16], config: Config) -> Bool {
         let maxUnitLength = template.count / 2
         guard maxUnitLength >= 2 else { return false }
         for unitLength in 2...maxUnitLength {
@@ -382,21 +384,90 @@ public enum RepetitionMiner {
             baseSimilarity: config.discoveryBaseSimilarity
         )
         let inner = fuzzyOccurrences(template: shorter.template, in: candidate.template, budget: budget)
-        guard inner.count >= 2 else { return false }
-
-        let maxGap = max(4, Int(Double(shorter.length) * config.maxInterRepGapRatio))
         var hasAdjacentPair = false
-        for index in 1..<inner.count {
-            if inner[index].range.lowerBound - inner[index - 1].range.upperBound <= maxGap {
-                hasAdjacentPair = true
-                break
+        if inner.count >= 2 {
+            let maxGap = max(4, Int(Double(shorter.length) * config.maxInterRepGapRatio))
+            for index in 1..<inner.count {
+                if inner[index].range.lowerBound - inner[index - 1].range.upperBound <= maxGap {
+                    hasAdjacentPair = true
+                    break
+                }
             }
         }
-        guard hasAdjacentPair else { return false }
+        if hasAdjacentPair {
+            let innerMatched = inner.reduce(0) { $0 + ($1.range.upperBound - $1.range.lowerBound) }
+            if Double(innerMatched) / Double(candidate.length) >= 0.80,
+               occurrencesCoverCandidateSpan(shorter: shorter, candidate: candidate, trailingPartialLength: 0) {
+                return true
+            }
+        }
 
-        let innerMatched = inner.reduce(0) { $0 + ($1.range.upperBound - $1.range.lowerBound) }
-        guard Double(innerMatched) / Double(candidate.length) >= 0.80 else { return false }
+        return isPeriodicRunOn(candidate, of: shorter, config: config)
+    }
 
+    /// Reject super-period templates of the form A + prefix(A). Exact AA
+    /// harmonics contain two full copies of A, but gapless recitation more often
+    /// produces one full A plus the opening of the next repetition. The strict
+    /// occurrence-count dominance requirement is what keeps genuine compounds
+    /// and self-echoing phrases alive: in those forms the shorter prefix does
+    /// not independently repeat more often than the full unit.
+    private static func isPeriodicRunOn(_ candidate: CandidatePattern, of shorter: CandidatePattern, config: Config) -> Bool {
+        guard shorter.occurrences.count > candidate.occurrences.count else { return false }
+
+        let budget = DhikrMatcher.maxDistance(
+            forTargetLength: shorter.length,
+            baseSimilarity: config.discoveryBaseSimilarity
+        )
+        var scratch = [Int](repeating: 0, count: 2 * (shorter.length + 1))
+        let windowLen = min(candidate.length, shorter.length + budget + 1)
+        guard let (dist, consumed) = CandidateExtractor.alignAtStart(
+            text: candidate.template,
+            textStart: 0,
+            windowLen: windowLen,
+            needle: shorter.template,
+            budget: budget,
+            scratch: &scratch,
+            cols: shorter.length + 1
+        ), dist <= budget, consumed > 0, consumed < candidate.length else { return false }
+
+        let rem = Array(candidate.template[consumed...])
+        guard !rem.isEmpty else { return false }
+        var periodic: [UInt16] = []
+        periodic.reserveCapacity(shorter.length * ((rem.count / shorter.length) + 2))
+        for _ in 0..<((rem.count / shorter.length) + 2) {
+            periodic.append(contentsOf: shorter.template)
+        }
+
+        func matchesPeriodicPrefix(_ slice: [UInt16]) -> Bool {
+            guard !slice.isEmpty else { return false }
+            let remBudget = max(
+                slice.count >= 6 ? 1 : 0,
+                DhikrMatcher.maxDistance(forTargetLength: slice.count, baseSimilarity: config.discoveryBaseSimilarity)
+            )
+            var remScratch = [Int](repeating: 0, count: 2 * (slice.count + 1))
+            let remWindowLen = min(periodic.count, slice.count + remBudget + 1)
+            guard remWindowLen > 0,
+                  let (remDist, remConsumed) = CandidateExtractor.alignAtStart(
+                      text: periodic,
+                      textStart: 0,
+                      windowLen: remWindowLen,
+                      needle: slice,
+                      budget: remBudget,
+                      scratch: &remScratch,
+                      cols: slice.count + 1
+                  ) else { return false }
+            return remDist <= remBudget && abs(remConsumed - slice.count) <= max(1, remBudget)
+        }
+
+        let conjunctionStripped = rem.count >= 5 && (rem[0] == 0x0648 || rem[0] == 0x0641)
+        let remMatch = matchesPeriodicPrefix(rem)
+        let strippedMatch = conjunctionStripped && matchesPeriodicPrefix(Array(rem.dropFirst()))
+        guard remMatch || strippedMatch else { return false }
+
+        return occurrencesCoverCandidateSpan(shorter: shorter, candidate: candidate, trailingPartialLength: rem.count)
+    }
+
+    private static func occurrencesCoverCandidateSpan(shorter: CandidatePattern, candidate: CandidatePattern, trailingPartialLength: Int) -> Bool {
         let candidateSpan = candidate.runStart..<candidate.runEnd
         var overlapChars = 0
         for occurrence in shorter.occurrences {
@@ -405,7 +476,52 @@ public enum RepetitionMiner {
             if upper > lower { overlapChars += upper - lower }
         }
         let spanLength = candidateSpan.upperBound - candidateSpan.lowerBound
-        return spanLength > 0 && Double(overlapChars) / Double(spanLength) >= 0.80
+        let adjustedSpan = spanLength - min(trailingPartialLength, shorter.length)
+        return adjustedSpan > 0 && Double(overlapChars) / Double(adjustedSpan) >= 0.80
+    }
+
+    /// Forced caps often leave three full reps plus a long trailing prefix of
+    /// the fourth. That prefix then gets one extra occurrence and can outscore
+    /// the intact unit. Drop the truncated prefix when a longer candidate
+    /// explains the same first k-1 occurrence span with better coverage.
+    private static func removeTruncatedPrefixes(_ candidates: [CandidatePattern], config: Config) -> [CandidatePattern] {
+        candidates.filter { short in
+            for long in candidates where long.length > short.length {
+                guard long.occurrences.count >= max(2, short.occurrences.count - 1),
+                      long.spanCoverage >= short.spanCoverage + 0.05,
+                      short.occurrences.count >= 2 else { continue }
+
+                let budget = DhikrMatcher.maxDistance(
+                    forTargetLength: short.length,
+                    baseSimilarity: config.discoveryBaseSimilarity
+                )
+                var scratch = [Int](repeating: 0, count: 2 * (short.length + 1))
+                let windowLen = min(long.length, short.length + budget + 1)
+                guard let (dist, consumed) = CandidateExtractor.alignAtStart(
+                    text: long.template,
+                    textStart: 0,
+                    windowLen: windowLen,
+                    needle: short.template,
+                    budget: budget,
+                    scratch: &scratch,
+                    cols: short.length + 1
+                ), dist <= budget, abs(consumed - short.length) <= 1 else { continue }
+
+                let prefixRunEnd = short.occurrences[max(0, short.occurrences.count - 2)].range.upperBound
+                let prefixSpan = short.occurrences[0].range.lowerBound..<prefixRunEnd
+                guard prefixSpan.upperBound > prefixSpan.lowerBound else { continue }
+                var overlapChars = 0
+                for occurrence in long.occurrences {
+                    let lower = max(occurrence.range.lowerBound, prefixSpan.lowerBound)
+                    let upper = min(occurrence.range.upperBound, prefixSpan.upperBound)
+                    if upper > lower { overlapChars += upper - lower }
+                }
+                if Double(overlapChars) / Double(prefixSpan.upperBound - prefixSpan.lowerBound) >= 0.80 {
+                    return false
+                }
+            }
+            return true
+        }
     }
 
     private static func rankedCandidates(_ candidates: [CandidatePattern]) -> [CandidatePattern] {
@@ -419,7 +535,7 @@ public enum RepetitionMiner {
         }
     }
 
-    private static func makeDiscoveredPattern(from winner: CandidatePattern, buffer: RollingTranscriptBuffer, config: Config) -> DiscoveredPattern? {
+    private static func makeDiscoveredPattern(from winner: CandidatePattern, buffer: RollingTranscriptBuffer, knownCompactForms: [String], config: Config) -> DiscoveredPattern? {
         struct LabelCandidate {
             var range: Range<Int>
             var spaced: String
@@ -487,7 +603,10 @@ public enum RepetitionMiner {
         }
 
         let medoid = labels[medoidIndex]
-        guard !isSelfHarmonic(medoid.compactScalars, config: config) else { return nil }
+        guard medoid.compactScalars.count >= config.minCompactLength,
+              Set(medoid.compactScalars).count >= config.minDistinctCharacters,
+              !isSelfHarmonic(medoid.compactScalars, config: config),
+              !isKnownTemplate(medoid.compactScalars, knownCompactForms: knownCompactForms, config: config) else { return nil }
         let occurrences = winner.occurrences.map(\.range)
         guard let consumedUpTo = occurrences.last?.upperBound else { return nil }
         return DiscoveredPattern(
@@ -496,7 +615,8 @@ public enum RepetitionMiner {
             compact: medoid.compact,
             occurrences: occurrences,
             consumedUpTo: consumedUpTo,
-            averageSimilarity: winner.averageSimilarity
+            averageSimilarity: winner.averageSimilarity,
+            occurrenceTexts: labels.map(\.spaced)
         )
     }
 
@@ -504,7 +624,7 @@ public enum RepetitionMiner {
     /// Used on a doubled known form so cyclic rotations created by forced-cap
     /// boundaries are recognized as the same repeated unit even when ASR blur
     /// changes the observed length by one or two characters.
-    private static func substringEditDistance(_ needle: [UInt16], in haystack: [UInt16]) -> Int {
+    static func substringEditDistance(_ needle: [UInt16], in haystack: [UInt16]) -> Int {
         guard !needle.isEmpty else { return 0 }
         guard !haystack.isEmpty else { return needle.count }
         let width = needle.count + 1
@@ -527,7 +647,7 @@ public enum RepetitionMiner {
         return best
     }
 
-    private static func editDistance(_ lhs: [UInt16], _ rhs: [UInt16]) -> Int {
+    static func editDistance(_ lhs: [UInt16], _ rhs: [UInt16]) -> Int {
         if lhs == rhs { return 0 }
         if lhs.isEmpty { return rhs.count }
         if rhs.isEmpty { return lhs.count }

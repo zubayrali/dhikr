@@ -245,6 +245,64 @@ final class OpenSetRepetitionTests: XCTestCase {
         XCTAssertEqual(pattern?.occurrences.count, 2)
     }
 
+    func testMinerRejectsPeriodicRunOnAndSelectsFundamentalPeriod() {
+        // Exact Session 23:10 seg0 transcript (3 full reps + 4th-rep prefix with leading ف)
+        let seg0 = "استغفر الله العظيم ان الله غفور رحيم استغفر الله العظيم ان الله غفور رحيم استغفر الله العظيم ان الله غفور رحيم فاستغفر الله العظيم ان الله"
+        let buffer = makeBuffer(segments: [(seg0, 15.06)])
+
+        let pattern = RepetitionMiner.mine(buffer: buffer, knownCompactForms: [])
+
+        XCTAssertEqual(pattern?.arabic, "استغفر الله العظيم ان الله غفور رحيم")
+        XCTAssertEqual(pattern?.occurrences.count, 3)
+        XCTAssertEqual(pattern?.occurrenceTexts.count, 3)
+    }
+
+    func testCleanThreePointEightRepsSelectsFullPhraseNotTruncatedPrefix() {
+        let full = "استغفر الله العظيم ان الله غفور رحيم"
+        let partial = "استغفر الله العظيم ان الله غفور"
+        let text = ([full, full, full, partial]).joined(separator: " ")
+        let buffer = makeBuffer(segments: [(text, 0)])
+
+        let pattern = RepetitionMiner.mine(buffer: buffer, knownCompactForms: [])
+
+        XCTAssertEqual(pattern?.arabic, full)
+        XCTAssertEqual(pattern?.occurrences.count, 3)
+    }
+
+    func testMinerRejectsBlurredTemplateWhoseMedoidMatchesKnownForm() {
+        // Exact Session 23:02 36.78s transcript where blurred template (len 24)
+        // smuggled known-duplicate medoid "واستغفر الله العظيم ان الله" past isKnownTemplate
+        let seg = "رحيم واستغفر الله على عظيم ان الله غفو واستغفر الله العظيم ان الله غفور رحيم"
+        let buffer = makeBuffer(segments: [(seg, 36.78)])
+        let known = [ArabicNormalize.compact("استغفر الله العظيم الا الله غفور")]
+
+        let pattern = RepetitionMiner.mine(buffer: buffer, knownCompactForms: known)
+
+        XCTAssertNil(pattern, "medoid must pass isKnownTemplate so a blurred raw template cannot smuggle a duplicate")
+    }
+
+    func testSelfEchoingPhraseSurvivesPeriodicRunOnFilter() {
+        let phrase = "رب زدني علما يا رب"
+        let text = Array(repeating: phrase, count: 4).joined(separator: " ")
+        let buffer = makeBuffer(segments: [(text, 0)])
+
+        let pattern = RepetitionMiner.mine(buffer: buffer, knownCompactForms: [])
+
+        XCTAssertEqual(pattern?.arabic, phrase)
+        XCTAssertEqual(pattern?.occurrences.count, 4)
+    }
+
+    func testBukhariCompoundSurvivesPeriodicRunOnFilter() {
+        let bukhari = "سبحان الله وبحمده سبحان الله العظيم"
+        let text = Array(repeating: bukhari, count: 3).joined(separator: " ")
+        let buffer = makeBuffer(segments: [(text, 0)])
+
+        let pattern = RepetitionMiner.mine(buffer: buffer, knownCompactForms: [])
+
+        XCTAssertEqual(pattern?.arabic, bukhari)
+        XCTAssertEqual(pattern?.occurrences.count, 3)
+    }
+
     func testFatihaOpeningWithRahmanRaheemTwiceDoesNotDiscover() {
         let fatihaOpening = "بسم الله الرحمن الرحيم الحمد لله رب العالمين الرحمن الرحيم"
         let buffer = makeBuffer(segments: [(fatihaOpening, 0)])
