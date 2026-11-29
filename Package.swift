@@ -14,13 +14,16 @@ let package = Package(
         .library(name: "DhikrAppleML", targets: ["DhikrAppleML"]),
         .executable(name: "dhikr", targets: ["DhikrApp"])
     ],
+    dependencies: [
+        .package(url: "https://github.com/sparkle-project/Sparkle", exact: "2.10.1")
+    ],
     targets: [
         .target(name: "DhikrCore"),
         .target(name: "DhikrAppleML", dependencies: ["DhikrCore"]),
         .target(name: "DhikrAudioMac"),
         .executableTarget(
             name: "DhikrApp",
-            dependencies: ["DhikrCore", "DhikrAppleML", "DhikrAudioMac"]
+            dependencies: ["DhikrCore", "DhikrAppleML", "DhikrAudioMac", .product(name: "Sparkle", package: "Sparkle")]
         ),
         .testTarget(name: "DhikrCoreTests", dependencies: ["DhikrCore"]),
         .testTarget(name: "DhikrAudioMacTests", dependencies: ["DhikrAudioMac"])

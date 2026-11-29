@@ -1,68 +1,95 @@
 # Releasing Dhikr
 
-## The one prerequisite that cannot be automated
+## Distribution model: unsigned + self-updating
 
-**Apple Developer Program membership ($99/year)** — required for a Developer ID
-certificate. Without it, macOS Gatekeeper blocks every downloaded copy with
-"cannot be opened because the developer cannot be verified" and there is no
-legitimate workaround. Everything else in this document is automated.
+Dhikr is distributed **without** an Apple Developer ID (the $99/year program is
+out of scope for now). This shapes everything below:
 
-## Model permission — RESOLVED ✓
+- **First install**: users download the DMG and must right-click → **Open** once
+  to get past Gatekeeper. This is documented in the release notes.
+- **Every update after that is seamless**: the app embeds
+  [Sparkle](https://sparkle-project.org), which updates it **in place**. Because
+  the replacement is written by the already-running app (not downloaded by a
+  browser), no new quarantine attribute is applied — users never see the
+  Gatekeeper dance again, and never manually download a DMG after the first install.
+- **Mic permission survives updates**: releases are signed with the stable
+  self-signed `Dhikr Development` certificate (valid 2026–2036). macOS TCC keys
+  permission to the certificate identity, not the binary hash — so unlike ad-hoc
+  signing, the mic grant persists across versions.
 
-The author of the Nawah ASR model granted explicit permission to bundle the
-weights in Dhikr (November 2026). The permission is recorded in NOTICE, which
-ships inside the app bundle. Keep the written proof of the permission (the
-message/email exchange) somewhere safe — it is the legal evidence.
+If you ever join the Developer Program, the same pipeline upgrades itself: put
+the notarization secrets in place and CI notarizes + staples automatically.
+Nothing else changes — Sparkle works the same either way.
 
-## One-time setup (~30 min, mostly clicking)
+## What's already set up (one-time, done 2026-11-29)
 
-1. **Join the Apple Developer Program**: https://developer.apple.com/programs
-2. **Create a Developer ID Application certificate**:
-   Xcode → Settings → Accounts → + your Apple ID → Manage Certificates →
-   "+" → Developer ID Application. (Or via developer.apple.com/certificates.)
-3. **Export the cert as .p12**: Keychain Access → find "Developer ID Application:
-   Your Name (TEAMID)" → right-click → Export → .p12 with a password.
-4. **Create an App Store Connect API key** (for notarization):
-   https://appstoreconnect.apple.com/access/integrations/api → Generate.
-   Download AuthKey_XXXXXXXX.p8 (one-shot download!), note the Key ID and Issuer ID.
-5. **Set GitHub secrets** (repo → Settings → Secrets and variables → Actions):
+GitHub secrets on `zubayrali/dhikr`:
 
-   | secret | value |
-   |---|---|
-   | `DEVELOPER_ID_CERT_P12_BASE64` | `base64 -i cert.p12` output |
-   | `DEVELOPER_ID_CERT_PASSWORD` | the p12 password |
-   | `KEYCHAIN_PASSWORD` | any random string (CI keychain password) |
-   | `SIGN_IDENTITY` | `Developer ID Application: Your Name (TEAMID)` |
-   | `NOTARY_KEY_P8_BASE64` | `base64 -i AuthKey_XXXX.p8` output |
-   | `NOTARY_KEY_ID` | the 10-char key id |
-   | `NOTARY_ISSUER_ID` | the issuer UUID |
+| secret | what |
+|---|---|
+| `SIGNING_CERT_P12_BASE64` | the `Dhikr Development` identity as a clean single-identity .p12 |
+| `SIGNING_CERT_PASSWORD` | password for that p12 |
+| `SIGN_IDENTITY` | `Dhikr Development` |
+| `KEYCHAIN_PASSWORD` | throwaway CI keychain password |
+| `SPARKLE_EDDSA_PRIVATE_KEY` | ed25519 update-signing key |
+
+Local backups in `~/keys/` (mode 600 — do not lose, do not commit):
+`dhikr-release-signing.p12` and `dhikr-sparkle-ed25519`. If the ed25519 key is
+ever lost, no existing install can verify new updates — you would have to ship a
+new key in a manually-installed release, so back it up somewhere safe **now**.
 
 ## Cutting a release
 
 ```bash
-git tag v1.0.0 && git push --tags
+git tag v0.2.0 && git push origin v0.2.0
 ```
 
-CI then: runs the full test suite → builds universal → signs with hardened
-runtime → notarizes with Apple (~2-10 min) → staples the ticket → packages a DMG
-with the Applications drag-link → publishes to GitHub Releases. Users download,
-drag to Applications, double-click, and it just opens — no warnings.
+CI then: runs the full test suite + iOS compile guards → builds universal →
+signs with hardened runtime → (notarizes if creds ever exist) → packages the
+DMG and update zip → signs the zip with the Sparkle ed25519 key → inserts the
+release into `appcast.xml` → publishes the GitHub Release with both assets →
+commits the updated `appcast.xml` back to `main` so clients see it.
+
+Versioning is automatic: `CFBundleShortVersionString` comes from the tag,
+`CFBundleVersion` is the git commit count (monotonic — this is what Sparkle
+actually compares). Never hand-edit either.
+
+## The update feed
+
+`appcast.xml` lives at the repo root and is served to clients from
+`https://raw.githubusercontent.com/zubayrali/dhikr/main/appcast.xml` (baked into
+`SUFeedURL` in Info.plist). It is append-mostly — CI inserts one `<item>` per
+release. `scripts/update-appcast.py` is the only thing that should edit it;
+it validates the XML before writing (a malformed feed silently kills update
+checks for every user).
 
 ## Local release (same pipeline, your machine)
 
 ```bash
-export SIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)"
-export NOTARY_KEY=~/keys/AuthKey_XXXX.p8
-export NOTARY_KEY_ID=XXXX NOTARY_ISSUER_ID=xxxx-uuid
-VERSION=1.0.0 ./scripts/release.sh
+export SIGN_IDENTITY="Dhikr Development"
+VERSION=0.2.0 ./scripts/release.sh
 ```
 
-## Onboarding experience checklist (all already handled)
+Requires the Sparkle tools (`sign_update`) — extract `Sparkle-2.x.x.tar.xz` into
+`~/.cache/dhikr-sparkle/` (already done; `SPARKLE_SIGN_UPDATE` overrides the path)
+and the ed25519 key at `~/keys/dhikr-sparkle-ed25519` (`SPARKLE_KEY_FILE` overrides).
 
-- Gatekeeper: passes silently — notarized + stapled ✓
-- Mic permission: single standard system prompt on first session start;
-  NSMicrophoneUsageDescription explains on-device privacy ✓
-- TCC identity stability: Developer ID cert is stable across versions, so the
-  mic grant survives app updates ✓
-- Universal binary: one download for both Apple Silicon and Intel ✓
-- Menu-bar-only app (LSUIElement): no dock confusion ✓
+## First-install instructions for users (paste into release notes)
+
+1. Download `Dhikr-x.y.z.dmg`, open it, drag **Dhikr** to Applications
+2. Right-click Dhikr in Applications → **Open** → **Open** in the dialog
+   (one-time — needed because the app is not notarized by Apple)
+3. Grant microphone permission when prompted (one-time — survives all updates)
+4. After that, updates install themselves: right-click the menu bar icon →
+   **Check for Updates…**, or wait for the automatic daily check
+
+## Upgrading to notarized distribution later
+
+1. Join the Apple Developer Program, create a Developer ID Application cert +
+   App Store Connect API key (the notarization one).
+2. Replace the secrets: `SIGNING_CERT_P12_BASE64`/`SIGNING_CERT_PASSWORD` with
+   the Developer ID p12, `SIGN_IDENTITY` with `Developer ID Application: …`,
+   and add `NOTARY_KEY_P8_BASE64`, `NOTARY_KEY_ID`, `NOTARY_ISSUER_ID`.
+3. Tag the next release — CI detects the notary secrets and notarizes + staples.
+   Users keep updating through Sparkle; nothing else changes. Note: switching
+   signing identities re-prompts mic permission once per user (TCC identity change).

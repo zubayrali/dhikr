@@ -2,12 +2,19 @@ import AppKit
 import SwiftUI
 import DhikrCore
 import DhikrAppleML
+import Sparkle
 
 @MainActor final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem!
     private let ambient = AmbientPanel()
     let controller = SessionController()
     private var mainWindow: MainWindowController!
+    /// Sparkle in-place self-updates: critical for unsigned distribution, where
+    /// every manual DMG re-download would repeat the Gatekeeper right-click dance
+    /// and re-prompt mic permission. In-place updates inherit neither.
+    private let updaterController = SPUStandardUpdaterController(
+        startingUpdater: true, updaterDelegate: nil, userDriverDelegate: nil
+    )
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         terminateSiblingInstances()
@@ -98,6 +105,13 @@ import DhikrAppleML
         addMenuItem(menu, title: "Routines", action: #selector(openRoutinesMenu))
         addMenuItem(menu, title: "Adhkar", action: #selector(openAdhkarMenu))
         addMenuItem(menu, title: "Settings…", action: #selector(showSettings))
+        let updateItem = NSMenuItem(
+            title: "Check for Updates…",
+            action: #selector(SPUStandardUpdaterController.checkForUpdates(_:)),
+            keyEquivalent: ""
+        )
+        updateItem.target = updaterController
+        menu.addItem(updateItem)
         menu.addItem(.separator())
         addMenuItem(menu, title: "Quit Dhikr", action: #selector(quit), keyEquivalent: "q")
         // popUp anchored inside the button — reliable unlike the menu/performClick/nil dance

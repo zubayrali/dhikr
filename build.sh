@@ -10,7 +10,15 @@ cd "$(dirname "$0")"
 # mic permission re-prompts on every rebuild
 "$(dirname "$0")/scripts/ensure-signing-cert.sh" 2>/dev/null || true
 APP=Dhikr.app
-VERSION=${VERSION:-0.1.0}
+# dev builds never masquerade as a release: derive the display version from git
+if [ -z "${VERSION:-}" ]; then
+  VERSION="$(git describe --tags --always --dirty 2>/dev/null | sed -e 's/^v//' -e 's/-/+/g')"
+  VERSION="${VERSION:-0.0.0+dev}"
+fi
+# Sparkle compares CFBundleVersion to decide "newer" — it must be a monotonic
+# integer, NOT the marketing version. Commit count is deterministic per commit.
+# (CI release checkouts need fetch-depth: 0 or this collapses to 1.)
+BUILD_NUMBER=${BUILD_NUMBER:-$(git rev-list --count HEAD 2>/dev/null || echo 1)}
 # recording provenance: every session log names the build that produced it
 GIT_COMMIT="$(git rev-parse --short HEAD 2>/dev/null || echo unknown)"
 git diff --quiet HEAD 2>/dev/null || GIT_COMMIT="$GIT_COMMIT-dirty"
@@ -89,12 +97,27 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" .build/universal
 # universal release build via SwiftPM
 swift build -c release --arch arm64 --arch x86_64 \
   -Xlinker -platform_version -Xlinker macos -Xlinker "$MIN_MACOS" -Xlinker "$SDK_VER" \
+  -Xlinker -rpath -Xlinker @executable_path/../Frameworks \
   2>&1 | tail -1
 
 BIN=.build/apple/Products/Release/dhikr
 if [ ! -f "$BIN" ]; then BIN=.build/out/Products/Release/dhikr; fi
 if [ ! -f "$BIN" ]; then BIN=$(find .build -name dhikr -type f -path "*/Products/Release/*" | head -1); fi
 cp "$BIN" "$APP/Contents/MacOS/Dhikr"
+
+# Sparkle.framework: the in-place self-updater. Critical for unsigned distribution —
+# manual DMG re-downloads repeat the Gatekeeper right-click dance every update and
+# re-prompt mic permission; in-place updates inherit neither. Resolved by SwiftPM
+# as a binaryTarget artifact; copied into the bundle and re-signed inside-out below.
+SPARKLE_FW="$(find .build/artifacts -name Sparkle.framework -maxdepth 5 -type d 2>/dev/null | head -1)"
+if [ -n "$SPARKLE_FW" ]; then
+  mkdir -p "$APP/Contents/Frameworks"
+  cp -R "$SPARKLE_FW" "$APP/Contents/Frameworks/"
+  echo "Sparkle.framework embedded"
+else
+  echo "ERROR: Sparkle.framework not found in .build/artifacts — run swift package resolve"
+  exit 1
+fi
 
 if ! binary_has_desired_build_version "$APP/Contents/MacOS/Dhikr"; then
   echo "SwiftPM linked SDK mismatch; stamping macos $MIN_MACOS / sdk $SDK_VER with vtool"
@@ -138,7 +161,10 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleExecutable</key><string>Dhikr</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>$VERSION</string>
-  <key>CFBundleVersion</key><string>$VERSION</string>
+  <key>CFBundleVersion</key><string>$BUILD_NUMBER</string>
+  <key>SUFeedURL</key><string>https://raw.githubusercontent.com/zubayrali/dhikr/main/appcast.xml</string>
+  <key>SUPublicEDKey</key><string>6lsZP6+mzyfkgZA5HUvrk2IkK5K7HKIP2mlv8wpJf2k=</string>
+  <key>SUEnableAutomaticChecks</key><true/>
   <key>DhikrGitCommit</key><string>$GIT_COMMIT</string>
   <key>NSPrincipalClass</key><string>NSApplication</string>
   <key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>
@@ -151,16 +177,31 @@ PLIST
 # signing priority: explicit SIGN_IDENTITY (distribution) > dev cert > ad-hoc.
 # distribution builds also pass HARDENED_RUNTIME=1 + entitlements.
 SIGN_FLAGS=""
+NESTED_FLAGS=""
 if [ "${HARDENED_RUNTIME:-}" = "1" ]; then
     SIGN_FLAGS="--options runtime --entitlements scripts/entitlements.plist --timestamp"
+    NESTED_FLAGS="--options runtime --timestamp"
 fi
 if [ -n "${SIGN_IDENTITY:-}" ]; then
-    codesign --force --sign "$SIGN_IDENTITY" $SIGN_FLAGS "$APP"
+    IDENTITY="$SIGN_IDENTITY"
 elif security find-certificate -c "Dhikr Development" >/dev/null 2>&1; then
-    codesign --force --sign "Dhikr Development" $SIGN_FLAGS "$APP"
+    IDENTITY="Dhikr Development"
 else
-    codesign --force --sign - "$APP"
+    IDENTITY="-"
 fi
+# inside-out: nested code must be signed (with the SAME identity, so the TCC/chain
+# story stays uniform and future notarization just works) before the enclosing bundle.
+# Entitlements apply to the main app only — the update helpers need none.
+FW="$APP/Contents/Frameworks/Sparkle.framework"
+if [ -d "$FW" ]; then
+    for xpc in "$FW/Versions/B/XPCServices"/*.xpc; do
+        [ -e "$xpc" ] && codesign --force --sign "$IDENTITY" $NESTED_FLAGS "$xpc"
+    done
+    [ -d "$FW/Versions/B/Updater.app" ] &&         codesign --force --sign "$IDENTITY" $NESTED_FLAGS "$FW/Versions/B/Updater.app"
+    [ -f "$FW/Versions/B/Autoupdate" ] &&         codesign --force --sign "$IDENTITY" $NESTED_FLAGS "$FW/Versions/B/Autoupdate"
+    codesign --force --sign "$IDENTITY" $NESTED_FLAGS "$FW"
+fi
+codesign --force --sign "$IDENTITY" $SIGN_FLAGS "$APP"
 echo "Built $APP $VERSION"
 # -n forces a fresh process: plain `open` no-ops into an already running (stale)
 # instance. The new instance retires the old one (terminateSiblingInstances).
