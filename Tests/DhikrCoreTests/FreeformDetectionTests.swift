@@ -170,6 +170,29 @@ final class FreeformDetectionTests: XCTestCase {
         XCTAssertEqual(engine.blocks.first?.count, 1)
     }
 
+    /// Quranic wirds are long enough for the k=1 shortcut but must still use the
+    /// repetition gate: one recitation during prayer or Quran reading is not a wird.
+    func testRepetitionRequiredLongFormDoesNotOpenImmediatelyButCountsRhythmicReps() {
+        let text = "قل هو الله أحد الله الصمد لم يلد ولم يولد ولم يكن له كفوا أحد"
+        let dhikr = Dhikr(
+            id: "surah-al-ikhlas",
+            arabic: text,
+            transliteration: "Surah Al-Ikhlas",
+            defaultTarget: 3,
+            requiresRepetition: true
+        )
+        let adhkar = [dhikr]
+        let engine = FreeformSessionEngine(adhkar: adhkar)
+
+        ingest(engine, text: text, adhkar: adhkar, time: 0)
+        XCTAssertTrue(engine.blocks.isEmpty, "a repetition-gated long form must never open at k=1")
+
+        ingest(engine, text: text, adhkar: adhkar, time: 1)
+        XCTAssertEqual(engine.blocks.count, 1)
+        XCTAssertEqual(engine.blocks.first?.dhikrId, "surah-al-ikhlas")
+        XCTAssertEqual(engine.blocks.first?.count, 2)
+    }
+
     /// Follow-the-flow: mid-segment straddle opens blocks in order; returning to
     /// an earlier dhikr opens a NEW block; totals aggregate (spec §5).
     func testFollowTheFlowBlocksAndTotals() {
@@ -493,8 +516,108 @@ final class FreeformDetectionTests: XCTestCase {
         XCTAssertEqual(barePath.map(\.dhikrId), ["subhanallah", "subhanallah"])
     }
 
-    func testClosedSetLongDhikrStitchesAcrossForcedCapAndOpensAcrossFourteenSecondInterval() {
+    func testCanonicalQulSurahsAreBuiltinRepetitionGatedWirds() {
+        let expected: [(String, String)] = [
+            ("surah-al-ikhlas", "قل هو الله أحد الله الصمد لم يلد ولم يولد ولم يكن له كفوا أحد"),
+            ("surah-al-falaq", "قل أعوذ برب الفلق من شر ما خلق ومن شر غاسق إذا وقب ومن شر النفاثات في العقد ومن شر حاسد إذا حسد"),
+            ("surah-an-nas", "قل أعوذ برب الناس ملك الناس إله الناس من شر الوسواس الخناس الذي يوسوس في صدور الناس من الجنة والناس"),
+        ]
+        for (id, arabic) in expected {
+            guard let dhikr = DhikrLibrary.builtinAdhkar.first(where: { $0.id == id }) else {
+                XCTFail("missing builtin \(id)")
+                continue
+            }
+            XCTAssertEqual(dhikr.arabic, arabic)
+            XCTAssertEqual(dhikr.defaultTarget, 3)
+            XCTAssertTrue(dhikr.requiresRepetition)
+            XCTAssertTrue(dhikr.variants.contains { $0.hasPrefix("بسم الله الرحمن الرحيم") })
+        }
+    }
+
+    func testSurahAlIkhlasDoesNotOpenOnceThenCountsAcrossForcedCapContinuation() {
+        let phrase = "بسم الله الرحمن الرحيم قل هو الله أحد الله الصمد لم يلد ولم يولد ولم يكن له كفوا أحد"
         let pipeline = FreeformDetectionPipeline(libraryAdhkar: DhikrLibrary.builtinAdhkar)
+
+        _ = pipeline.ingestFinal(text: phrase, at: 14.5, continuesPreviousSegment: false, continuesIntoNextSegment: true)
+        XCTAssertTrue(pipeline.engine.blocks.isEmpty, "one recitation of Al-Ikhlas must open zero blocks")
+
+        _ = pipeline.ingestFinal(text: phrase, at: 27.3, continuesPreviousSegment: true, continuesIntoNextSegment: true)
+        XCTAssertEqual(pipeline.engine.blocks.count, 1)
+        XCTAssertEqual(pipeline.engine.blocks.first?.dhikrId, "surah-al-ikhlas")
+        XCTAssertEqual(pipeline.engine.blocks.first?.count, 2)
+
+        _ = pipeline.ingestFinal(text: phrase, at: 40.1, continuesPreviousSegment: true, continuesIntoNextSegment: false)
+        XCTAssertEqual(pipeline.engine.totalsByDhikr["surah-al-ikhlas"], 3)
+    }
+
+    func testSurahAlIkhlasRealTranscriptReplayCountsAllFiveRepetitions() {
+        let pipeline = FreeformDetectionPipeline(libraryAdhkar: DhikrLibrary.builtinAdhkar, openSetEnabled: false)
+        let segments: [(String, TimeInterval, Bool, Bool)] = [
+            ("بسم الله الرحمن الرحيم قل هو الله احد الله الصمد لم يلد ولم يولد ولم", 14.40, false, true),
+            ("كله كفوا احد بسم الله الرحمن الرحيم قل هو الله احد الله الصمد", 26.18, true, true),
+            ("لم يلد ولم يولد ولم يكن له كفوا هد بسم الله الرحمن الرحيم قل هو الله احد الله الصمد", 37.22, true, true),
+            ("لم يلد ولم يولد ولم يكن له كفوا احد بسم الله الرحمن الرحيم قل هو الله احد", 50.82, true, true),
+            ("الله الصمد لم يلد ولم يولد ولم يكن له كفوا احد", 58.72, true, false),
+            ("بسم الله الرحمن الرحيم قل هو الله احد الله الصمد لم يلد ولم يولد ولم يكن له", 76.87, false, true),
+            ("كفوا احده", 79.98, true, false),
+        ]
+        var trace: [String] = []
+        for (text, time, cont, intoNext) in segments {
+            let result = pipeline.ingestFinal(text: text, at: time, continuesPreviousSegment: cont, continuesIntoNextSegment: intoNext)
+            trace.append("\(time): " + result.decodedPath.map { "\($0.dhikrId)[\($0.start)-\($0.end)] sim\($0.sim)" }.joined(separator: " ") + " total=\(pipeline.engine.totalsByDhikr["surah-al-ikhlas"] ?? 0)")
+        }
+
+        XCTAssertEqual(pipeline.engine.totalsByDhikr["surah-al-ikhlas"], 5, trace.joined(separator: "\n"))
+        XCTAssertNil(pipeline.discoveredAdhkar.keys.first { $0.hasPrefix("discovered-") })
+    }
+
+    /// Real transcript replay of session-2026-11-29T19-18-03Z: five chained
+    /// Al-Ikhlas recitations in one unbroken forced-cap stream. Rep 1's span
+    /// re-decodes slightly fuller in segment 2 — a deduped same-occurrence
+    /// re-decode must never destroy the pending evidence it duplicates.
+    func testSurahAlIkhlasChainedReplayCountsFiveDespiteSameOccurrenceRedecode() {
+        let pipeline = FreeformDetectionPipeline(libraryAdhkar: DhikrLibrary.builtinAdhkar, openSetEnabled: false)
+        let segments: [(String, TimeInterval, Bool, Bool)] = [
+            ("بسم الله الرحمن الرحيم قل هو الله احد الله السمد لم يلد الم يولد ولم يكن له", 14.91, false, true),
+            ("هان بسم الله الرحمن الرحيم قل هو الله احد الله الصمد لم يلد ولم يولد", 26.78, true, true),
+            ("ولم يكن له كفوانا بسم الله الرحمن الرحيم قل هو الله احد الله الصمد", 38.10, true, true),
+            ("لم يلد ولم يولد ولم يكن له كفوا بسم الله الرحمن الرحيم قل هو الله احد", 49.52, true, true),
+            ("الله الصحمد لم يلد ولم يولد ولم يكن له كفوا احد بسم الله الرحمن الرحيم", 61.30, true, true),
+            ("قل هو الله احد الله الصمد لم يلد ولم يولد ولم يكن له كفوانا هاد", 70.13, true, false),
+        ]
+        var trace: [String] = []
+        for (text, time, cont, intoNext) in segments {
+            let result = pipeline.ingestFinal(text: text, at: time, continuesPreviousSegment: cont, continuesIntoNextSegment: intoNext)
+            trace.append("\(time): " + result.decodedPath.map { "\($0.dhikrId)[\($0.start)-\($0.end)] sim\($0.sim)" }.joined(separator: " ") + " total=\(pipeline.engine.totalsByDhikr["surah-al-ikhlas"] ?? 0)")
+        }
+
+        XCTAssertEqual(pipeline.engine.totalsByDhikr["surah-al-ikhlas"], 5, trace.joined(separator: "\n"))
+    }
+
+    /// Real transcript replay of session-2026-11-29T20-36-51Z: three chained
+    /// Al-Ikhlas recitations. Rep 2's opening is too corrupted to decode in
+    /// segment 2, so its first evidence arrives one segment later — inside an
+    /// unbroken forced-cap chain, wall-clock segment-processing time must not
+    /// evict the pending repetition.
+    func testSurahAlIkhlasChainedReplayCountsThreeWhenOpeningDecodeSkipsSegment() {
+        let pipeline = FreeformDetectionPipeline(libraryAdhkar: DhikrLibrary.builtinAdhkar, openSetEnabled: false)
+        let segments: [(String, TimeInterval, Bool, Bool)] = [
+            ("قل هو الله احد الله الصمد لم يلد ولم يولد ولم يكن له كفوا احد", 14.90, false, true),
+            ("بسم الله الرحمن الرحيم قل هو الله احد بسم الله الصمد", 28.30, true, true),
+            ("لم يلد ولم يولد ولم يكن له كف أن أهد بسم الله الرحمن الرحيم", 40.85, true, true),
+            ("قل هو الله أحد الله الصمد لم يلد ولم يولد ولم يكن له خفوا أحيث", 53.87, true, false),
+        ]
+        var trace: [String] = []
+        for (text, time, cont, intoNext) in segments {
+            let result = pipeline.ingestFinal(text: text, at: time, continuesPreviousSegment: cont, continuesIntoNextSegment: intoNext)
+            trace.append("\(time): " + result.decodedPath.map { "\($0.dhikrId)[\($0.start)-\($0.end)] sim\($0.sim)" }.joined(separator: " ") + " total=\(pipeline.engine.totalsByDhikr["surah-al-ikhlas"] ?? 0)")
+        }
+
+        XCTAssertEqual(pipeline.engine.totalsByDhikr["surah-al-ikhlas"], 3, trace.joined(separator: "\n"))
+    }
+
+    func testClosedSetLongDhikrStitchesAcrossForcedCapAndOpensAcrossFourteenSecondInterval() {
+        let pipeline = FreeformDetectionPipeline(libraryAdhkar: DhikrLibrary.builtinAdhkar, openSetEnabled: false)
         let segments: [(String, TimeInterval, Bool, Bool)] = [
             ("لا إلا الله وحده لا شريك لا اله الملك وأنا والحمد فهو على كل شهر قدير لا إله إلا الله وحده لا شري", 15.21, false, true),
             ("فعلا له الملك الحمد وهو على كل شيء قدر لا اله الا الله وحده لا جريك لا", 28.13, true, true),
@@ -517,7 +640,7 @@ final class FreeformDetectionTests: XCTestCase {
     }
 
     func testIndependentSegmentsBeyondAdjacencyWindowStillDoNotOpenBlock() {
-        let pipeline = FreeformDetectionPipeline(libraryAdhkar: DhikrLibrary.builtinAdhkar)
+        let pipeline = FreeformDetectionPipeline(libraryAdhkar: DhikrLibrary.builtinAdhkar, openSetEnabled: false)
         let blurred = "لا إلا الله وحده لا شريك لا اله الملك وأنا والحمد فهو على كل شهر قدير"
         _ = pipeline.ingestFinal(text: blurred, at: 15.0, continuesPreviousSegment: false)
         _ = pipeline.ingestFinal(text: blurred, at: 28.0, continuesPreviousSegment: false)
@@ -527,7 +650,7 @@ final class FreeformDetectionTests: XCTestCase {
     }
 
     func testForcedCapContinuityDoesNotLinkDistantShortMatches() {
-        let pipeline = FreeformDetectionPipeline(libraryAdhkar: DhikrLibrary.builtinAdhkar)
+        let pipeline = FreeformDetectionPipeline(libraryAdhkar: DhikrLibrary.builtinAdhkar, openSetEnabled: false)
         let filler = "اعلنت وزاره التعليم اليوم عن جدول الاختبارات النهائيه وقال المتحدث ان النتائج ستصدر الاسبوع المقبل"
         _ = pipeline.ingestFinal(text: "سبحان الله \(filler)", at: 14.0, continuesPreviousSegment: false)
         _ = pipeline.ingestFinal(text: "\(filler) سبحان الله", at: 27.0, continuesPreviousSegment: true)
@@ -537,7 +660,7 @@ final class FreeformDetectionTests: XCTestCase {
     }
 
     func testPrefixColdStartRelabelsToLongTahlilWhenExtensionEvidenceArrives() {
-        let pipeline = FreeformDetectionPipeline(libraryAdhkar: DhikrLibrary.builtinAdhkar)
+        let pipeline = FreeformDetectionPipeline(libraryAdhkar: DhikrLibrary.builtinAdhkar, openSetEnabled: false)
         _ = pipeline.ingestFinal(text: "يا اله الا الله من كل الحمد لا اله الا الله وحجنا", at: 29.89, continuesPreviousSegment: true)
         _ = pipeline.ingestFinal(text: "شريكنا له الملك وله الحمد وهو على كل شيء قدير لا اله الا الله وحده لا شريك لا له الملك وله الحمد وهو على", at: 41.70, continuesPreviousSegment: true)
 
@@ -548,7 +671,7 @@ final class FreeformDetectionTests: XCTestCase {
 
 
     func testLongFormLabelRefinementDoesNotRewriteEarlierPrefixBlocks() {
-        let pipeline = FreeformDetectionPipeline(libraryAdhkar: DhikrLibrary.builtinAdhkar)
+        let pipeline = FreeformDetectionPipeline(libraryAdhkar: DhikrLibrary.builtinAdhkar, openSetEnabled: false)
         _ = pipeline.ingestFinal(text: "لا إله إلا الله لا إله إلا الله", at: 0, continuesPreviousSegment: false)
         _ = pipeline.ingestFinal(text: "الحمد لله الحمد لله", at: 2, continuesPreviousSegment: false)
         _ = pipeline.ingestFinal(text: "لا إله إلا الله لا إله إلا الله", at: 4, continuesPreviousSegment: false)
@@ -561,7 +684,7 @@ final class FreeformDetectionTests: XCTestCase {
 
 
     func testLongFormSwitchAfterEstablishedBarePrefixBlockDoesNotRewriteHistory() {
-        let pipeline = FreeformDetectionPipeline(libraryAdhkar: DhikrLibrary.builtinAdhkar)
+        let pipeline = FreeformDetectionPipeline(libraryAdhkar: DhikrLibrary.builtinAdhkar, openSetEnabled: false)
         _ = pipeline.ingestFinal(text: "لا إله إلا الله لا إله إلا الله لا إله إلا الله", at: 0, continuesPreviousSegment: false)
         _ = pipeline.ingestFinal(text: "لا إله إلا الله وحده لا شريك له له الملك وله الحمد وهو على كل شيء قدير", at: 3, continuesPreviousSegment: false)
 
@@ -571,7 +694,7 @@ final class FreeformDetectionTests: XCTestCase {
     }
 
     func testTahlilForcedCapReplayDoesNotAbsorbClosePrefixFragmentsAsExtraReps() {
-        let pipeline = FreeformDetectionPipeline(libraryAdhkar: DhikrLibrary.builtinAdhkar)
+        let pipeline = FreeformDetectionPipeline(libraryAdhkar: DhikrLibrary.builtinAdhkar, openSetEnabled: false)
         let segments: [(String, TimeInterval, Bool)] = [
             ("لا إلا الله وحده لا شريك لا اله الملك وأنا والحمد فهو على كل شهر قدير لا إله إلا الله وحده لا شري", 15.21, false),
             ("فعلا له الملك الحمد وهو على كل شيء قدر لا اله الا الله وحده لا جريك لا", 28.13, true),
@@ -691,7 +814,7 @@ final class FreeformDetectionTests: XCTestCase {
     }
 
     func testHasbiyallahuArshiRealTranscriptReplayCountsAllRepetitions() {
-        let pipeline = FreeformDetectionPipeline(libraryAdhkar: DhikrLibrary.builtinAdhkar)
+        let pipeline = FreeformDetectionPipeline(libraryAdhkar: DhikrLibrary.builtinAdhkar, openSetEnabled: false)
         let segments: [(String, TimeInterval, Bool, Bool)] = [
             ("حسبي الله لا اله الا هو كذوه رب العش العظيم الله لا اله الا وعليه توكل وهو رب العش العظيم حسبي الله لا اله الا هو عليه توكل وهو رب العش العظيم حسبي الله لا اله الا هو عليه توك", 108.44, false, true),
             ("رب العرش العظيم حسبي الله لا اله الا هو عليه توكلته وهو رب العش العظيم حسبي الله لا اله الا هو عليه توكلت وهو رب العش العظيم حسبي الله لا اله الا هو عليه توكل", 120.88, true, true),

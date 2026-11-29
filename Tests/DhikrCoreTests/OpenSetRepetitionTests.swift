@@ -136,7 +136,8 @@ final class OpenSetRepetitionTests: XCTestCase {
         buffer.append(
             normalizedText: ArabicNormalize.normalize("نعم المولى ونعم النصير حسبي الله ونعم الوكيل نعم المولى ونعم النسير حسبي الله ونعم الوكيل نعم المولى ونعم النفير"),
             at: 25,
-            speechOnset: false
+            speechOnset: false,
+            continuesPreviousSegment: true
         )
 
         let pattern = RepetitionMiner.mine(
@@ -243,6 +244,32 @@ final class OpenSetRepetitionTests: XCTestCase {
 
         XCTAssertEqual(pattern?.arabic, phrase)
         XCTAssertEqual(pattern?.occurrences.count, 3)
+    }
+
+    func testMinerDiscoversSurahLengthPhraseAcrossForcedCapBoundary() {
+        let phrase = "بسم الله الرحمن الرحيم قل هو الله أحد الله الصمد لم يلد ولم يولد ولم يكن له كفوا أحد"
+        XCTAssertEqual(phrase.split(whereSeparator: { $0.isWhitespace }).count, 19)
+        XCTAssertEqual(ArabicNormalize.compact(phrase).count, 66)
+        var buffer = RollingTranscriptBuffer(maxCompactChars: 600, maxAgeSeconds: 120)
+        buffer.append(normalizedText: ArabicNormalize.normalize(phrase), at: 14.5, speechOnset: true)
+        buffer.append(normalizedText: ArabicNormalize.normalize(phrase), at: 27.3, speechOnset: false, continuesPreviousSegment: true)
+
+        let pattern = RepetitionMiner.mine(buffer: buffer, knownCompactForms: [])
+
+        XCTAssertEqual(pattern?.compact, ArabicNormalize.compact(phrase))
+        XCTAssertEqual(pattern?.occurrences.count, 2)
+    }
+
+    func testMinerDoesNotBridgeIndependentLongSegmentsBeyondTimeGap() {
+        let phrase = "بسم الله الرحمن الرحيم قل هو الله أحد الله الصمد لم يلد ولم يولد ولم يكن له كفوا أحد"
+        var buffer = RollingTranscriptBuffer(maxCompactChars: 600, maxAgeSeconds: 120)
+        buffer.append(normalizedText: ArabicNormalize.normalize(phrase), at: 14.5, speechOnset: true)
+        buffer.append(normalizedText: ArabicNormalize.normalize(phrase), at: 27.3, speechOnset: true)
+
+        XCTAssertNil(
+            RepetitionMiner.mine(buffer: buffer, knownCompactForms: []),
+            "without an explicit forced-cap continuation bit, a >6s segment boundary remains a pause"
+        )
     }
 
     func testAntiHarmonicFundamentalPhraseWinsOverDoubleLengthHarmonic() {

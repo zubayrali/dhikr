@@ -40,7 +40,7 @@ public enum RepetitionMiner {
         public init(
             minCompactLength: Int = 8,
             maxCompactLength: Int = 80,
-            maxWordsPerTemplate: Int = 12,
+            maxWordsPerTemplate: Int = 22,
             shortPhraseThreshold: Int = 24,
             minRepsShort: Int = 3,
             minRepsLong: Int = 2,
@@ -205,6 +205,10 @@ public enum RepetitionMiner {
         var results: [Occurrence] = []
         var position = 0
         while position < n {
+            if let validStarts, !validStarts.contains(position) {
+                position += 1
+                continue
+            }
             let remaining = n - position
             if remaining < m - budget { break }
             let windowLen = min(remaining, m + budget + 1)
@@ -250,7 +254,8 @@ public enum RepetitionMiner {
         // of the next repetition. Do not count it until continuation evidence
         // arrives; interior deletion blur remains countable.
         let matches = matches.filter {
-            ($0.range.upperBound - $0.range.lowerBound) >= templateLength || $0.range.upperBound < buffer.compactCount
+            (($0.range.upperBound - $0.range.lowerBound) >= templateLength || $0.range.upperBound < buffer.compactCount)
+                && buffer.containsOnlyForcedCapContinuations(in: $0.range)
         }
         guard !matches.isEmpty else { return nil }
         let maxCharGap = max(4, Int(Double(templateLength) * config.maxInterRepGapRatio))
@@ -280,16 +285,18 @@ public enum RepetitionMiner {
             if let previous = current.last {
                 let charGap = match.range.lowerBound - previous.range.upperBound
                 let timeGap: TimeInterval
-                // Compare occurrence starts rather than the previous end. A fuzzy
-                // boundary match may itself spill into the next segment; using its
-                // end timestamp would then make a >6s distant refrain look adjacent.
+                let previousEndOffset = max(previous.range.lowerBound, previous.range.upperBound - 1)
                 if let nextTime = buffer.time(at: match.range.lowerBound),
-                   let previousTime = buffer.time(at: previous.range.lowerBound) {
-                    timeGap = nextTime - previousTime
+                   let previousEndTime = buffer.time(at: previousEndOffset) {
+                    timeGap = nextTime - previousEndTime
                 } else {
                     timeGap = .infinity
                 }
-                if charGap <= maxCharGap && timeGap <= config.maxInterRepTimeGap {
+                let forcedCapContinuous = buffer.crossesOnlyForcedCapContinuations(
+                    from: previousEndOffset,
+                    to: match.range.lowerBound
+                )
+                if charGap <= maxCharGap && (timeGap <= config.maxInterRepTimeGap || forcedCapContinuous) {
                     current.append(match)
                 } else {
                     consider(current)

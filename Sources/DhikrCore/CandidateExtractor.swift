@@ -113,6 +113,34 @@ public final class CandidateExtractor: Sendable {
         return result
     }
 
+    /// Cheap fixed-start prefix screen for long needles. Bigram seeds are
+    /// deliberately permissive; without this screen a common internal bigram such
+    /// as له can make every position pay for a 90-column alignment. The screen is
+    /// generous enough to admit a dropped short opening word or a couple of
+    /// transcription errors, while rejecting incidental prose.
+    private static let longNeedlePrefixScreenLength = 28
+    private static let prefixScreenCharacters = 10
+    private static let prefixScreenBudget = 4
+
+    private static func passesPrefixScreen(text: [UInt16], textStart: Int, needle: Needle) -> Bool {
+        guard needle.scalars.count >= longNeedlePrefixScreenLength else { return true }
+        let length = min(prefixScreenCharacters, needle.scalars.count)
+        let remaining = text.count - textStart
+        let windowLen = min(remaining, length + prefixScreenBudget + 1)
+        guard length >= 6, windowLen >= 6 else { return false }
+        let needlePrefix = Array(needle.scalars.prefix(length))
+        var scratch = [Int](repeating: 0, count: 2 * (length + 1))
+        return alignAtStart(
+            text: text,
+            textStart: textStart,
+            windowLen: windowLen,
+            needle: needlePrefix,
+            budget: prefixScreenBudget,
+            scratch: &scratch,
+            cols: length + 1
+        ) != nil
+    }
+
     /// Extract every within-budget alignment of any library form at any position.
     public func extract(compactTranscript text: [UInt16]) -> [MatchCandidate] {
         let n = text.count
@@ -144,6 +172,7 @@ public final class CandidateExtractor: Sendable {
                 let budget = needle.budget
                 let remaining = n - p
                 if remaining < m - budget { continue }
+                guard CandidateExtractor.passesPrefixScreen(text: text, textStart: p, needle: needle) else { continue }
                 let windowLen = min(remaining, m + budget + 1)
                 if let (dist, consumed) = CandidateExtractor.alignAtStart(
                     text: text, textStart: p, windowLen: windowLen,

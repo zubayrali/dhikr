@@ -57,6 +57,7 @@ public final class FreeformDetectionPipeline {
     private let stitchCarryoverCompactChars = 120
     private let frontierDeferralMinimumFormLength = 81
     private var discoveryBirthCompacts: [String: [String]] = [:]
+    private let repetitionRequiredDhikrIds: Set<String>
 
     /// Decode evidence that already became committed session evidence. Rolling
     /// buffer offsets are unstable across drains/eviction, so duplicate birth
@@ -113,6 +114,7 @@ public final class FreeformDetectionPipeline {
                 discoveryBirthCompacts[id] = [ArabicNormalize.compact(dhikr.arabic)]
             }
         }
+        self.repetitionRequiredDhikrIds = Set(libraryAdhkar.filter(\.requiresRepetition).map(\.id))
         self.openSetEnabled = openSetEnabled
         self.minerConfig = minerConfig
         self.engine = FreeformSessionEngine(adhkar: libraryAdhkar, restoring: blocks)
@@ -248,7 +250,7 @@ public final class FreeformDetectionPipeline {
 
         if openSetEnabled && (coverage < 0.60 || (engine.activeBlockId == nil && coverage < 0.95)) {
             var speculativeBuffer = buffer
-            speculativeBuffer.append(normalizedText: norm, at: time, speechOnset: !continuesPreviousSegment)
+            speculativeBuffer.append(normalizedText: norm, at: time, speechOnset: !continuesPreviousSegment, continuesPreviousSegment: continuesPreviousSegment)
             segmentStartInBuffer = max(0, speculativeBuffer.compactCount - scalars.count)
             pattern = RepetitionMiner.mine(
                 buffer: speculativeBuffer,
@@ -301,8 +303,10 @@ public final class FreeformDetectionPipeline {
 
         let segmentGlobalStart = cumulativeCompactChars
         if finalDecode.clearsSubsumedPending {
+            FreeformTrace.log("pipeline.assisted clearsSubsumedPending → engine.clearPending()")
             engine.clearPending()
         }
+        FreeformTrace.log("pipeline.assisted t=\(String(format: "%.2f", time)) cont=\(continuesPreviousSegment) committedPath=\(committedPath.map { "\($0.dhikrId)[\($0.start)-\($0.end)]" })")
         let committedFlags = engine.ingestFinal(
             intervals: committedPath,
             at: time,
@@ -310,6 +314,7 @@ public final class FreeformDetectionPipeline {
             segmentCompactLength: scalars.count,
             bypassAbsorption: bypassAbsorption
         )
+        FreeformTrace.log("pipeline.assisted committedFlags=\(committedFlags)")
         recordIngestedIntervals(finalDecode: finalDecode, committedPath: committedPath, committedFlags: committedFlags)
         recordCommittedMatches(committedPath, normalizedText: norm, compactLength: scalars.count, at: time)
         advanceStitchingState(appending: scalars)
@@ -318,7 +323,7 @@ public final class FreeformDetectionPipeline {
         }
 
         if !appendedForPrecommitMining {
-            updateRollingBuffer(normalizedText: norm, compactLength: scalars.count, coverageRanges: finalDecode.coverageRanges, at: time, speechOnset: !continuesPreviousSegment)
+            updateRollingBuffer(normalizedText: norm, compactLength: scalars.count, coverageRanges: finalDecode.coverageRanges, at: time, speechOnset: !continuesPreviousSegment, continuesPreviousSegment: continuesPreviousSegment)
             pattern = RepetitionMiner.mine(
                 buffer: buffer,
                 knownCompactForms: knownMiningCompactForms(),
@@ -422,7 +427,7 @@ public final class FreeformDetectionPipeline {
             // pseudo-repetitions. Low-coverage text is mostly unknown evidence
             // and is retained in full either way.
             var speculativeBuffer = buffer
-            speculativeBuffer.append(normalizedText: norm, at: time, speechOnset: !continuesPreviousSegment)
+            speculativeBuffer.append(normalizedText: norm, at: time, speechOnset: !continuesPreviousSegment, continuesPreviousSegment: continuesPreviousSegment)
             segmentStartInBuffer = max(0, speculativeBuffer.compactCount - scalars.count)
             pattern = RepetitionMiner.mine(
                 buffer: speculativeBuffer,
@@ -476,7 +481,7 @@ public final class FreeformDetectionPipeline {
         }
 
         if !appendedForPrecommitMining {
-            updateRollingBuffer(normalizedText: norm, compactLength: scalars.count, coverageRanges: finalDecode.coverageRanges, at: time, speechOnset: !continuesPreviousSegment)
+            updateRollingBuffer(normalizedText: norm, compactLength: scalars.count, coverageRanges: finalDecode.coverageRanges, at: time, speechOnset: !continuesPreviousSegment, continuesPreviousSegment: continuesPreviousSegment)
             pattern = RepetitionMiner.mine(
                 buffer: buffer,
                 knownCompactForms: knownMiningCompactForms(),
@@ -661,7 +666,8 @@ public final class FreeformDetectionPipeline {
             transliteration: existing.transliteration,
             defaultTarget: existing.defaultTarget,
             variants: existing.variants,
-            origin: existing.origin
+            origin: existing.origin,
+            requiresRepetition: existing.requiresRepetition
         )
         discoveredAdhkar[id] = existing
         consensus.lock(id: id, arabic: trimmed)
@@ -783,7 +789,10 @@ public final class FreeformDetectionPipeline {
                 let overlap = min(globalRange.upperBound, hypothesisRange.upperBound) - max(globalRange.lowerBound, hypothesisRange.lowerBound)
                 return overlap > 0 && Double(overlap) / Double(intervalLength) >= 0.5
             }
-            guard !deferred else { continue }
+            guard !deferred else {
+                FreeformTrace.log("pipeline.frontierDeferral DROPPED \(interval.dhikrId)[\(interval.start)-\(interval.end)] global\(globalRange)")
+                continue
+            }
             result.ingestPath.append(interval)
             if index < decode.fullyWithinSegment.count {
                 result.fullyWithinSegment.append(decode.fullyWithinSegment[index])
@@ -829,12 +838,29 @@ public final class FreeformDetectionPipeline {
 
             guard globalEnd > currentStart, clippedEnd > clippedStart else { continue }
             let globalRange = globalStart..<globalEnd
-            if isAlreadyIngested(globalRange, dhikrId: interval.dhikrId) {
-                if overlapsUncommittedPrior(globalRange) {
+            let alreadyIngested = isAlreadyIngested(globalRange, dhikrId: interval.dhikrId)
+            if alreadyIngested {
+                // Dedupe means this occurrence adds no new evidence. What happens
+                // to pending state depends on WHY it deduped:
+                // - overlap with still-uncommitted evidence: the re-decode IS the
+                //   pending occurrence itself. Pending must survive untouched or
+                //   the repetition evaporates before it can chain.
+                // - overlap with COMMITTED evidence: that audio region already
+                //   counted. Uncommitted pieces positionally inside it (e.g. the
+                //   atomic fragments of one straddling compound rep) are accounted
+                //   residue — if they are left pending, the engine's prefix-fold
+                //   later counts the same occurrence a second time.
+                if overlapsCommittedPrior(globalRange) && overlapsUncommittedPrior(globalRange) {
                     clearsSubsumedPending = true
                 }
+                FreeformTrace.log("pipeline.decodeFinal deduped \(interval.dhikrId) global[\(globalStart)-\(globalEnd)] committedOverlap=\(overlapsCommittedPrior(globalRange)) uncommittedOverlap=\(overlapsUncommittedPrior(globalRange))")
                 continue
             }
+            let subsumes = subsumesUncommittedPrior(globalRange, dhikrId: interval.dhikrId)
+            if subsumes {
+                clearsSubsumedPending = true
+            }
+            FreeformTrace.log("pipeline.decodeFinal combined \(interval.dhikrId) global[\(globalStart)-\(globalEnd)] clip[\(clippedStart - currentStart)-\(clippedEnd - currentStart)] sim=\(String(format: "%.2f", interval.sim)) alreadyIngested=false subsumes=\(subsumes) ingested=\(ingestedIntervals.map { "\($0.dhikrId)[\($0.range.lowerBound)-\($0.range.upperBound)]\($0.committed ? "C" : "u")" })")
             ingestPath.append(DecodedInterval(
                 start: clippedStart - currentStart,
                 end: clippedEnd - currentStart,
@@ -893,10 +919,33 @@ public final class FreeformDetectionPipeline {
             guard overlap > 0 else { continue }
             let shorterLength = min(range.upperBound - range.lowerBound, prior.range.upperBound - prior.range.lowerBound)
             guard shorterLength > 0, Double(overlap) / Double(shorterLength) >= 0.5 else { continue }
-            // An uncommitted trailing prefix (e.g., tahlil at a forced-cap cut)
-            // must not block the longer extension (tahlil-wahdahu) once the
-            // continuation completes it; same-dhikr or committed spans still dedupe.
-            if prior.committed || prior.dhikrId == dhikrId {
+            // Committed spans dedupe across all dhikr: occurrence identity is
+            // positional, so the atomic pieces of one straddling compound rep
+            // also block its completing span from counting a second time.
+            if prior.committed {
+                return true
+            }
+            // Repetition-gated forms count occurrences, not decode events: a
+            // span overlapping the same dhikr's earlier span IS the same
+            // occurrence re-decoded across a forced cap, however much it
+            // extends. Emitting it again would count one recitation twice.
+            if prior.dhikrId == dhikrId && repetitionRequiredDhikrIds.contains(dhikrId) {
+                return true
+            }
+        }
+        return false
+    }
+
+    /// Positional overlap with any already-counted span, regardless of dhikr:
+    /// occurrence identity is positional — the atomic pieces of one straddling
+    /// compound repetition carry different dhikr ids than the completing span
+    /// yet describe the same audio.
+    private func overlapsCommittedPrior(_ range: Range<Int>) -> Bool {
+        for prior in ingestedIntervals where prior.committed {
+            let overlap = min(range.upperBound, prior.range.upperBound) - max(range.lowerBound, prior.range.lowerBound)
+            guard overlap > 0 else { continue }
+            let shorterLength = min(range.count, prior.range.count)
+            if shorterLength > 0, Double(overlap) / Double(shorterLength) >= 0.5 {
                 return true
             }
         }
@@ -907,8 +956,22 @@ public final class FreeformDetectionPipeline {
         for prior in ingestedIntervals where !prior.committed {
             let overlap = min(range.upperBound, prior.range.upperBound) - max(range.lowerBound, prior.range.lowerBound)
             guard overlap > 0 else { continue }
-            let shorterLength = min(range.upperBound - range.lowerBound, prior.range.upperBound - prior.range.lowerBound)
+            let shorterLength = min(range.count, prior.range.count)
             if shorterLength > 0, Double(overlap) / Double(shorterLength) >= 0.5 {
+                return true
+            }
+        }
+        return false
+    }
+
+    private func subsumesUncommittedPrior(_ range: Range<Int>, dhikrId: String) -> Bool {
+        guard repetitionRequiredDhikrIds.contains(dhikrId) else { return false }
+        for prior in ingestedIntervals where !prior.committed {
+            let overlap = min(range.upperBound, prior.range.upperBound) - max(range.lowerBound, prior.range.lowerBound)
+            guard overlap > 0 else { continue }
+            let shorterLength = min(range.count, prior.range.count)
+            guard shorterLength > 0, Double(overlap) / Double(shorterLength) >= 0.5 else { continue }
+            if range.upperBound >= prior.range.upperBound + 3 {
                 return true
             }
         }
@@ -1283,7 +1346,8 @@ public final class FreeformDetectionPipeline {
             transliteration: existing.transliteration,
             defaultTarget: existing.defaultTarget,
             variants: existing.variants,
-            origin: existing.origin
+            origin: existing.origin,
+            requiresRepetition: existing.requiresRepetition
         )
     }
 
@@ -1322,12 +1386,13 @@ public final class FreeformDetectionPipeline {
         compactLength: Int,
         coverageRanges: [Range<Int>],
         at time: TimeInterval,
-        speechOnset: Bool
+        speechOnset: Bool,
+        continuesPreviousSegment: Bool
     ) {
         let coveredChars = coverageRanges.reduce(0) { $0 + max(0, $1.upperBound - $1.lowerBound) }
         let coverage = compactLength > 0 ? Double(coveredChars) / Double(compactLength) : 0
         if coverage < 0.60 || engine.activeBlockId == nil {
-            buffer.append(normalizedText: norm, at: time, speechOnset: speechOnset)
+            buffer.append(normalizedText: norm, at: time, speechOnset: speechOnset, continuesPreviousSegment: continuesPreviousSegment)
             return
         }
 

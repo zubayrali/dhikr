@@ -86,6 +86,16 @@ final class StoreTests: XCTestCase {
         XCTAssertNil(library.customAdhkar[0].origin)
     }
 
+    func testLegacyUserLibraryJSONWithoutRequiresRepetitionDecodesAsFalse() throws {
+        let json = """
+        {"customAdhkar":[{"id":"custom-rabbi-zidni","arabic":"رب زدني علما","transliteration":"Rabbi zidni ilman","defaultTarget":100,"variants":[]}],"customSets":[]}
+        """
+
+        let library = try JSONDecoder().decode(UserLibrary.self, from: Data(json.utf8))
+
+        XCTAssertEqual(library.customAdhkar.first?.requiresRepetition, false)
+    }
+
     func testDiscoveredOriginRoundTripsThroughUserLibrary() {
         let store = tempStore()
         let discovered = Dhikr(

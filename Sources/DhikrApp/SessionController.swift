@@ -116,7 +116,8 @@ final class SessionController: ObservableObject {
             arabic: arabic.trimmingCharacters(in: .whitespacesAndNewlines),
             transliteration: transliteration.trimmingCharacters(in: .whitespacesAndNewlines),
             defaultTarget: target,
-            origin: origin ?? existing?.origin)
+            origin: origin ?? existing?.origin,
+            requiresRepetition: existing?.requiresRepetition ?? false)
         if let id, let idx = library.customAdhkar.firstIndex(where: { $0.id == id }) {
             library.customAdhkar[idx] = dhikr
         } else {

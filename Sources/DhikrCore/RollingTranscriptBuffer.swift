@@ -15,14 +15,16 @@ public struct RollingTranscriptBuffer: Equatable, Sendable {
         public let time: TimeInterval
         public let segmentIndex: Int
         public let startsAtSpeechOnset: Bool
+        public let continuesPreviousSegment: Bool
 
-        public init(word: String, compactStart: Int, compactEnd: Int, time: TimeInterval, segmentIndex: Int, startsAtSpeechOnset: Bool = false) {
+        public init(word: String, compactStart: Int, compactEnd: Int, time: TimeInterval, segmentIndex: Int, startsAtSpeechOnset: Bool = false, continuesPreviousSegment: Bool = false) {
             self.word = word
             self.compactStart = compactStart
             self.compactEnd = compactEnd
             self.time = time
             self.segmentIndex = segmentIndex
             self.startsAtSpeechOnset = startsAtSpeechOnset
+            self.continuesPreviousSegment = continuesPreviousSegment
         }
     }
 
@@ -34,6 +36,7 @@ public struct RollingTranscriptBuffer: Equatable, Sendable {
 
     private var scalarTimes: [TimeInterval] = []
     private var scalarSegmentIndices: [Int] = []
+    private var forcedContinuationSegmentIndices = Set<Int>()
     private var nextSegmentIndex = 0
 
     public init(maxCompactChars: Int = 600, maxAgeSeconds: TimeInterval = 45.0) {
@@ -46,12 +49,15 @@ public struct RollingTranscriptBuffer: Equatable, Sendable {
 
     /// Append one normalized transcript segment. Empty tokens are skipped; every
     /// scalar in the segment receives the segment timestamp and monotonic segment index.
-    public mutating func append(normalizedText: String, at time: TimeInterval, speechOnset: Bool = false) {
+    public mutating func append(normalizedText: String, at time: TimeInterval, speechOnset: Bool = false, continuesPreviousSegment: Bool = false) {
         let tokens = normalizedText.split(whereSeparator: { $0.isWhitespace })
         guard !tokens.isEmpty else { return }
 
         let segmentIndex = nextSegmentIndex
         nextSegmentIndex += 1
+        if continuesPreviousSegment {
+            forcedContinuationSegmentIndices.insert(segmentIndex)
+        }
 
         var isFirstToken = true
         for token in tokens {
@@ -68,7 +74,8 @@ public struct RollingTranscriptBuffer: Equatable, Sendable {
                 compactEnd: scalars.count,
                 time: time,
                 segmentIndex: segmentIndex,
-                startsAtSpeechOnset: speechOnset && isFirstToken
+                startsAtSpeechOnset: speechOnset && isFirstToken,
+                continuesPreviousSegment: continuesPreviousSegment
             ))
             isFirstToken = false
         }
@@ -89,6 +96,7 @@ public struct RollingTranscriptBuffer: Equatable, Sendable {
         scalars.removeAll()
         scalarTimes.removeAll()
         scalarSegmentIndices.removeAll()
+        forcedContinuationSegmentIndices.removeAll()
     }
 
     /// Human-readable spaced text for a compact range, snapped outward to whole
@@ -110,6 +118,42 @@ public struct RollingTranscriptBuffer: Equatable, Sendable {
     /// at a speech onset (not a forced-cap continuation).
     public func isSpeechOnset(at compactOffset: Int) -> Bool {
         words.contains { $0.compactStart == compactOffset && $0.startsAtSpeechOnset }
+    }
+
+    /// Whether every segment boundary crossed while scanning a compact range is
+    /// an explicit forced-cap continuation. Returns false when no boundary exists.
+    public func crossesOnlyForcedCapContinuations(from lowerOffset: Int, to upperOffset: Int) -> Bool {
+        guard lowerOffset >= 0, upperOffset >= 0,
+              lowerOffset < scalarSegmentIndices.count,
+              upperOffset < scalarSegmentIndices.count,
+              lowerOffset < upperOffset,
+              scalarSegmentIndices[lowerOffset] != scalarSegmentIndices[upperOffset]
+        else { return false }
+        for offset in (lowerOffset + 1)...upperOffset {
+            let segment = scalarSegmentIndices[offset]
+            guard segment != scalarSegmentIndices[offset - 1] else { continue }
+            guard forcedContinuationSegmentIndices.contains(segment) else { return false }
+        }
+        return true
+    }
+
+    /// Whether a compact range stays inside one speech segment or crosses only
+    /// explicit forced-cap continuations. Independent segment boundaries are
+    /// pauses, so one repetition cannot validly span them even when compact text
+    /// is adjacent in the rolling window.
+    public func containsOnlyForcedCapContinuations(in range: Range<Int>) -> Bool {
+        guard !range.isEmpty,
+              range.lowerBound >= 0,
+              range.upperBound <= scalarSegmentIndices.count
+        else { return false }
+        let lastOffset = range.upperBound - 1
+        guard lastOffset > range.lowerBound else { return true }
+        for offset in (range.lowerBound + 1)...lastOffset {
+            let segment = scalarSegmentIndices[offset]
+            guard segment != scalarSegmentIndices[offset - 1] else { continue }
+            guard forcedContinuationSegmentIndices.contains(segment) else { return false }
+        }
+        return true
     }
 
     private mutating func enforceWindowBounds(referenceTime: TimeInterval) {

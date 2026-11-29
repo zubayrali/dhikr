@@ -60,6 +60,7 @@ public final class FreeformSessionEngine {
     /// dhikrId → longest compact form length; used to reject implausibly close
     /// blurred prefix fragments when the active unit is a long extension
     private var formLengths: [String: Int]
+    private var repetitionRequiredDhikrIds: Set<String>
 
     private struct Pending {
         var dhikrId: String
@@ -67,9 +68,16 @@ public final class FreeformSessionEngine {
         var lastTime: TimeInterval
         var lastFormLength: Int
         var prefixStrikes: Int = 0
+        var continuityEpoch: Int = 0
     }
     private var pending: Pending?
     private var charsSincePending: Int?
+    /// Monotonic chain identifier, bumped at every independent speech onset.
+    /// Two pieces of evidence in the same epoch are part of one provably
+    /// continuous forced-cap recitation stream: no silence boundary exists
+    /// anywhere between them, so wall-clock segment-processing time is not
+    /// evidence about rhythm — only the transcript char-gap is.
+    private var continuityEpoch = 0
     private var nextBlockId = 1
     private var milestonesFired: [String: Set<Int>] = [:]
     /// extension dhikrId → current consecutive-clean-bare streak
@@ -79,6 +87,7 @@ public final class FreeformSessionEngine {
     public init(adhkar: [Dhikr]) {
         self.atomicPrefixes = FreeformSessionEngine.atomicPrefixes(adhkar: adhkar)
         self.formLengths = FreeformSessionEngine.formLengths(adhkar: adhkar)
+        self.repetitionRequiredDhikrIds = Set(adhkar.filter(\.requiresRepetition).map(\.id))
     }
 
     /// Restore a persisted session — blocks, their committed counts, and the
@@ -151,6 +160,7 @@ public final class FreeformSessionEngine {
     ) -> [Bool] {
         if !continuesPreviousSegment {
             charsSincePending = nil
+            continuityEpoch += 1
         }
         var committedFlags: [Bool] = []
         committedFlags.reserveCapacity(intervals.count)
@@ -203,6 +213,7 @@ public final class FreeformSessionEngine {
     }
 
     private func ingestOne(_ m: DecodedInterval, at time: TimeInterval, gapChars: Int, startSeparation: Int?, continuesPreviousSegment: Bool, bypassAbsorption: Set<String>) {
+        FreeformTrace.log("engine.ingestOne t=\(String(format: "%.2f", time)) \(m.dhikrId)[\(m.start)-\(m.end)] sim=\(String(format: "%.2f", m.sim)) gap=\(gapChars) cont=\(continuesPreviousSegment) pending=\(pending.map { "\($0.dhikrId)c\($0.count)@\($0.lastTime)" } ?? "nil") active=\(activeBlockId.map { "block\($0)" } ?? "nil") blocks=\(blocks.map { "\($0.dhikrId)=\($0.count)" })")
         // 0. count-first label refinement: if repetitive counting began on an
         // atomic prefix because the long form was too blurred to decode, the
         // first successful long-form decode is stronger evidence about the same
@@ -252,6 +263,7 @@ public final class FreeformSessionEngine {
         if let activeId = activeBlockId,
            let idx = blocks.firstIndex(where: { $0.id == activeId }),
            blocks[idx].dhikrId == m.dhikrId {
+            FreeformTrace.log("engine.step2-increment active block\(activeId) for \(m.dhikrId)[\(m.start)-\(m.end)]")
             let activeDhikrId = blocks[idx].dhikrId
             bareStreaks[activeDhikrId] = 0
             if let p = pending,
@@ -270,8 +282,15 @@ public final class FreeformSessionEngine {
         let formLength = max(1, m.form.count)
         let rhythmicallyAdjacent: Bool
         if let p = pending, p.dhikrId == m.dhikrId {
+            let sameContinuousChain = p.continuityEpoch == continuityEpoch
             let window = continuesPreviousSegment ? max(adjacencyWindow, forcedCapAdjacencyWindow) : adjacencyWindow
-            let timeOK = time - p.lastTime <= window
+            // Within one unbroken forced-cap chain there is provably no silence
+            // anywhere between the two pieces of evidence, so wall-clock time
+            // is an artifact of when decode evidence happened to materialize —
+            // a long repetition's completion can surface a full segment late.
+            // The transcript char-gap is the only honest rhythm evidence there.
+            // Across chains (a real pause exists), wall-clock rhythm applies.
+            let timeOK = sameContinuousChain || time - p.lastTime <= window
             let gapOK: Bool
             if continuesPreviousSegment {
                 gapOK = Double(gapChars) <= Double(formLength) * gapRatio
@@ -284,6 +303,7 @@ public final class FreeformSessionEngine {
         }
 
         let isLongDistinctive = formLength >= longFormLength && m.sim >= longFormSim
+            && !repetitionRequiredDhikrIds.contains(m.dhikrId)
         if isLongDistinctive {
             if rhythmicallyAdjacent, let p = pending {
                 openBlock(dhikrId: m.dhikrId, initialCount: p.count + 1)
@@ -311,17 +331,21 @@ public final class FreeformSessionEngine {
             return
         }
 
+        FreeformTrace.log("engine.coldstart \(m.dhikrId) rhythmic=\(rhythmicallyAdjacent) timeOK-gap pendingDhikr=\(pending?.dhikrId ?? "nil")")
         if rhythmicallyAdjacent, var p = pending {
             p.count += 1
             p.lastTime = time
             p.prefixStrikes = 0
+            p.continuityEpoch = continuityEpoch
             pending = p
+            FreeformTrace.log("engine.pending-advance \(m.dhikrId) count=\(p.count)")
             if p.count >= 2 {
                 openBlock(dhikrId: m.dhikrId, initialCount: p.count)
                 pending = nil
             }
         } else {
-            pending = Pending(dhikrId: m.dhikrId, count: 1, lastTime: time, lastFormLength: formLength)
+            FreeformTrace.log("engine.pending-reset \(m.dhikrId) (was \(pending.map { "\($0.dhikrId)c\($0.count)" } ?? "nil"))")
+            pending = Pending(dhikrId: m.dhikrId, count: 1, lastTime: time, lastFormLength: formLength, continuityEpoch: continuityEpoch)
         }
     }
 
@@ -333,6 +357,7 @@ public final class FreeformSessionEngine {
     }
 
     private func openBlock(dhikrId: String, initialCount: Int) {
+        FreeformTrace.log("engine.openBlock \(dhikrId) count=\(initialCount)")
         let block = Block(id: nextBlockId, dhikrId: dhikrId, count: initialCount)
         nextBlockId += 1
         blocks.append(block)
@@ -394,6 +419,7 @@ public final class FreeformSessionEngine {
     public func updatePrefixRelations(adhkar: [Dhikr]) {
         atomicPrefixes = FreeformSessionEngine.atomicPrefixes(adhkar: adhkar)
         formLengths = FreeformSessionEngine.formLengths(adhkar: adhkar)
+        repetitionRequiredDhikrIds = Set(adhkar.filter(\.requiresRepetition).map(\.id))
     }
 
     /// Retarget one active block when stronger long-form evidence resolves an

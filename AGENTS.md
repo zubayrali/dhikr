@@ -440,8 +440,51 @@ Hard-won Phase 3 correctness rules (do not regress):
   Validate the medoid label as well as the raw template; blurred templates can
   evade exact template-level checks. If the winning medoid is invalid, fall
   through to the next-ranked candidate instead of caching failure forever.
-- No `RepetitionMiner.Config` defaults were changed in Phase 3. The fixes above
-  are structural, not threshold tuning.
+- Long-wird mining update (2026-11-29): `maxWordsPerTemplate` is 22 so
+  15–19-word surahs within 80 compact chars can discover. Rhythm uses the
+  previous occurrence END timestamp; >6s forced-cap arrival gaps count as
+  continuous only across explicit `continuesPreviousSegment` bits. Independent
+  segment boundaries invalidate a match that spans them, preventing cyclic
+  cross-pause theft. Closed-set-focused pipeline tests should use
+  `openSetEnabled: false`; otherwise unrelated long repeated fixtures can make
+  the 22-word miner dominate test runtime.
+- Repetition-gated Qul wirds (`surah-al-ikhlas/al-falaq/an-nas`) are library
+  forms with `requiresRepetition`, target 3, and Basmala variants. They never
+  open through the long-form k=1 shortcut.
+  Long-needle extraction uses a cheap 10-character prefix screen; dropping it
+  regressed debug extraction from ~250ms to ~720ms per 400-char segment.
+
+Hard-won boundary-accounting invariants (2026-11-29, measured on real chained
+Al-Ikhlas sessions — do not regress):
+- Occurrence identity is POSITIONAL, not per-decode-event. One repetition
+  spanning forced-cap segments can decode zero, one, or several times depending
+  on corruption granularity; counting decode events instead of occurrences both
+  under- and over-counts. For repetition-gated forms, ANY span overlapping a
+  same-dhikr ingested span by >=50% of the shorter is the same occurrence and
+  dedupes regardless of how much it extends. Never reintroduce a
+  "materially extends" exception: re-emitting completion spans is what made
+  one recitation count twice, and the clear+re-ingest dance that compensated
+  for it destroyed pending evidence whenever the re-decode did NOT extend
+  (measured: rep 1 of 5 evaporated in session-2026-11-29T19-18-03Z).
+- A deduped span must NEVER clear pending when it overlaps only uncommitted
+  evidence — the re-decode IS the pending occurrence itself. Clearing is correct
+  only when the dedupe is against COMMITTED evidence AND uncommitted pieces
+  overlap the same region: those pieces are accounted residue of an occurrence
+  that already counted (e.g. atomic fragments of one straddling compound rep),
+  and leaving them pending lets the engine's prefix-fold count the occurrence
+  a second time (measured: bukhari-x10 counted 11/10).
+- Wall-clock segment-processing time is NOT repetition occurrence time. A long
+  repetition's decode evidence can materialize a full segment late (when its
+  opening was too corrupted to decode alone), so two back-to-back recitations
+  in perfectly continuous speech can produce decode events >25s apart
+  (measured: session-2026-11-29T20-36-51Z lost rep 1 to the 16s forced-cap
+  window). The engine therefore tracks a continuity epoch bumped at every
+  independent speech onset: within one unbroken forced-cap chain, rhythm
+  adjacency is judged ONLY by transcript char-gap (speech continuity is already
+  proven by the chain); the wall-clock gate applies only across chains.
+- Debug tracing: PIPELINE_TRACE=1 prints per-segment decode/dedupe/engine
+  decisions (FreeformTrace.swift). Replaying recordings with this on is the
+  fastest way to diagnose counting bugs — use it before changing heuristics.
 
 Open-set discovery-quality remediation facts (2026-11-27, do not regress):
 - A recurring deterministic birth hash is additional evidence for the same

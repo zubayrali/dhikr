@@ -15,14 +15,46 @@ public struct Dhikr: Sendable, Equatable, Identifiable, Codable {
     public let defaultTarget: Int
     public let variants: [String]
     public let origin: DhikrOrigin?
+    /// True for forms that are meaningful only as repeated wirds. They never use
+    /// the free-form long-form k=1 opening exception, even when very distinctive.
+    public let requiresRepetition: Bool
 
-    public init(id: String, arabic: String, transliteration: String, defaultTarget: Int, variants: [String] = [], origin: DhikrOrigin? = nil) {
+    public init(id: String, arabic: String, transliteration: String, defaultTarget: Int, variants: [String] = [], origin: DhikrOrigin? = nil, requiresRepetition: Bool = false) {
         self.id = id
         self.arabic = arabic
         self.transliteration = transliteration
         self.defaultTarget = defaultTarget
         self.variants = variants
         self.origin = origin
+        self.requiresRepetition = requiresRepetition
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, arabic, transliteration, defaultTarget, variants, origin, requiresRepetition
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(String.self, forKey: .id)
+        arabic = try container.decode(String.self, forKey: .arabic)
+        transliteration = try container.decode(String.self, forKey: .transliteration)
+        defaultTarget = try container.decode(Int.self, forKey: .defaultTarget)
+        variants = try container.decodeIfPresent([String].self, forKey: .variants) ?? []
+        origin = try container.decodeIfPresent(DhikrOrigin.self, forKey: .origin)
+        requiresRepetition = try container.decodeIfPresent(Bool.self, forKey: .requiresRepetition) ?? false
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(arabic, forKey: .arabic)
+        try container.encode(transliteration, forKey: .transliteration)
+        try container.encode(defaultTarget, forKey: .defaultTarget)
+        try container.encode(variants, forKey: .variants)
+        try container.encodeIfPresent(origin, forKey: .origin)
+        if requiresRepetition {
+            try container.encode(true, forKey: .requiresRepetition)
+        }
     }
 
     /// All compact match forms, longest first (longest-first ordering prevents a short
@@ -86,10 +118,27 @@ public enum DhikrLibrary {
         // sayyid al-istighfar (~19s/rep, ~110 compact chars) is architecturally
         // undetectable and deliberately absent; it is a x1 wird anyway, so
         // repetition counting never mattered for it. Practical ceiling ~70 chars.
-        // CRITICAL EXCLUSIONS: Quranic verses are never library forms — Quran
-        // recitation is an explicit negative case (spec §1/§8). Hence no 21:87
-        // (dhun-nun), no Ayat al-Kursi, no الحمد لله رب العالمين (Fatiha).
-        // Ultra-short forms (<7 compact chars) are auto-excluded by the extractor.
+        // Quranic verses remain excluded by default — Quran recitation is an
+        // explicit negative case. The only exceptions are canonical repeated
+        // Qul wirds below, all repetition-gated so a one-off recitation opens
+        // zero blocks. Still excluded: 21:87 (dhun-nun), Ayat al-Kursi, and
+        // الحمد لله رب العالمين (Fatiha). Ultra-short forms (<7 compact chars)
+        // are auto-excluded by the extractor.
+
+        // repetition-gated Quranic wirds — canonical Qul surahs, with and
+        // without Basmala accepted as forms of the same wird
+        Dhikr(id: "surah-al-ikhlas", arabic: "قل هو الله أحد الله الصمد لم يلد ولم يولد ولم يكن له كفوا أحد",
+              transliteration: "Surah Al-Ikhlas", defaultTarget: 3, variants: [
+            "بسم الله الرحمن الرحيم قل هو الله أحد الله الصمد لم يلد ولم يولد ولم يكن له كفوا أحد",
+        ], requiresRepetition: true),
+        Dhikr(id: "surah-al-falaq", arabic: "قل أعوذ برب الفلق من شر ما خلق ومن شر غاسق إذا وقب ومن شر النفاثات في العقد ومن شر حاسد إذا حسد",
+              transliteration: "Surah Al-Falaq", defaultTarget: 3, variants: [
+            "بسم الله الرحمن الرحيم قل أعوذ برب الفلق من شر ما خلق ومن شر غاسق إذا وقب ومن شر النفاثات في العقد ومن شر حاسد إذا حسد",
+        ], requiresRepetition: true),
+        Dhikr(id: "surah-an-nas", arabic: "قل أعوذ برب الناس ملك الناس إله الناس من شر الوسواس الخناس الذي يوسوس في صدور الناس من الجنة والناس",
+              transliteration: "Surah An-Nas", defaultTarget: 3, variants: [
+            "بسم الله الرحمن الرحيم قل أعوذ برب الناس ملك الناس إله الناس من شر الوسواس الخناس الذي يوسوس في صدور الناس من الجنة والناس",
+        ], requiresRepetition: true),
 
         // compounds — the rep unit is the compound, never its atomic pieces
         Dhikr(id: "bukhari-compound", arabic: "سبحان الله وبحمده سبحان الله العظيم",
