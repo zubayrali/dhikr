@@ -89,9 +89,30 @@ else
 fi
 
 echo "== publishing GitHub release =="
+# notes = install instructions (the unsigned first-install dance is essential
+# information) + the auto-generated changelog underneath
 gh release create "$TAG" "$DMG" "$ZIP" \
     --title "Dhikr $VERSION" \
     --generate-notes
+INTRO="$(cat <<'NOTES'
+### Install (macOS 14+, Apple Silicon & Intel)
+
+1. Download `Dhikr-VERSION.dmg`, open it, drag **Dhikr** to Applications
+2. **First launch only**: right-click Dhikr in Applications → **Open** → **Open**
+   (the app is not notarized by Apple — this one-time step bypasses the block)
+3. Grant microphone permission when prompted — it survives all future updates
+
+**After that you never repeat any of this**: right-click the menu bar icon →
+**Check for Updates…** or just wait — updates download and install in place,
+with no Gatekeeper prompts and no re-asking for the microphone.
+
+---
+NOTES
+)"
+INTRO="${INTRO//VERSION/$VERSION}"
+BODY="$(gh release view "$TAG" --json body -q .body)"
+gh release edit "$TAG" --notes "$INTRO
+$BODY"
 
 echo "== publishing update feed =="
 git add appcast.xml
