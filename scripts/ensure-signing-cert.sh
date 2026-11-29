@@ -10,6 +10,15 @@
 set -e
 CERT_NAME="Dhikr Development"
 
+# CI releases supply the identity externally (SIGN_IDENTITY is set and the cert
+# is imported into the CI keychain by the workflow). Creating a fresh same-named
+# cert here would produce TWO "Dhikr Development" identities and codesign could
+# pick the ephemeral one — silently breaking TCC mic-permission stability across
+# releases. The keychain search list never lies the way existence checks can.
+if [ -n "${SIGN_IDENTITY:-}" ]; then
+    exit 0
+fi
+
 have_usable_identity() {
     security find-certificate -c "$CERT_NAME" >/dev/null 2>&1 || return 1
     # find-identity -v -p codesigning rejects untrusted self-signed certs even
