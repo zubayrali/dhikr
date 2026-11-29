@@ -61,6 +61,40 @@ session recordings store so replay executes the same full pipeline.
   canonicalize to one dhikr id.
 - Tap mode is mandatory table stakes, same event pipeline as voice.
 
+## Distribution & updates (hard-won, do not regress)
+
+Dhikr is distributed UNSIGNED (no Apple Developer ID — cost out of scope). The
+model that makes this livable, designed 2026-11-29:
+
+- **Sparkle 2.x self-update is the distribution backbone.** First install is the
+  only manual step (right-click > Open past Gatekeeper); every later update is
+  in-place, so no new quarantine attribute ever applies and users never repeat
+  the dance. Sparkle is a SwiftPM binary dependency of the macOS-only DhikrApp
+  target; build.sh copies the xcframework artifact into Contents/Frameworks,
+  adds the `@executable_path/../Frameworks` rpath at link time, and signs
+  inside-out (XPC services -> Updater.app -> Autoupdate -> framework -> app).
+- **EdDSA update key is the crown jewel**: `~/keys/dhikr-sparkle-ed25519`
+  (backup!) + GH secret `SPARKLE_EDDSA_PRIVATE_KEY`; public key is hardcoded in
+  build.sh's Info.plist template (SUPublicEDKey). Losing the private key strands
+  every install — no update can ever be verified again. Keys were generated with
+  `generate_keys --account dhikr` (also in the login keychain).
+- **Versioning**: CFBundleVersion = `git rev-list --count HEAD` (monotonic — the
+  ONLY thing Sparkle compares); short version = tag. Dev builds derive display
+  version from `git describe`, never a bare release-looking number. CI release
+  checkouts need `fetch-depth: 0` or the count collapses to 1.
+- **The update feed is `appcast.xml` at the repo root**, served via
+  raw.githubusercontent.com (SUFeedURL). Only `scripts/update-appcast.py` may
+  edit it — it inserts/replaces one item per release and validates the XML
+  before writing (a malformed feed silently kills updates for everyone). CI
+  commits it back to main AFTER the release assets exist (else clients hit 404s).
+- **Signing identity**: releases use the same self-signed `Dhikr Development`
+  cert as local dev builds (valid 2026-2036, exported as a clean single-identity
+  p12 in `~/keys/dhikr-release-signing.p12` + GH secrets). TCC keys mic
+  permission to the cert leaf — the grant survives updates. Never ship ad-hoc.
+- **Upgrade path to notarization**: drop the four NOTARY_* secrets in and the
+  same pipeline notarizes + staples automatically (release.sh detects them).
+  Switching SIGN_IDENTITY to a Developer ID cert re-prompts mic once per user.
+
 ## Build & verify
 
 ```bash
