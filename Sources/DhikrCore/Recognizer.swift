@@ -8,7 +8,7 @@ public enum RecognitionEvent: Sendable {
     /// Final transcript for one closed speech segment. Empty transcripts are
     /// still delivered: listeners need the completion signal to retire live-count
     /// placeholders even when there was nothing to count.
-    case transcript(String, segmentID: Int)
+    case transcript(String, segmentID: Int, detail: SegmentTranscription? = nil)
     /// Volatile whole-segment partial transcript — display/live-count only,
     /// never committed into the positional SessionEngine event stream.
     case partialTranscript(String, segmentID: Int)

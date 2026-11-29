@@ -158,11 +158,59 @@ media pause/duck — that's physics, unavoidable; a LOOP of it is the bug.
 
 ## Accuracy workflow (the harness is the product's compass)
 
+Real-recording scoreboard (2026-11-28, spec
+`docs/superpowers/specs/2026-11-28-acoustic-verification-design.md`):
+`eval/harness/real-scoreboard.py [--bin <pipeline_eval>]` replays every recording in
+`~/Library/Application Support/Dhikr/eval-set/` against `ground-truth.json` there and
+reports blocks vs expected, spurious reps and counts in range. Each recording is replayed
+as recorded plus `--seeds` (default 4) copies with ±1 LSB noise: measured 2026-11-28,
+noise that inaudible (~-90 dB) flips counts on most real recordings (e.g. spurious reps
+15–29 across seeds), so a single replay is one sample of a spread. Judge changes by
+whole ranges, never by one replay. Recordings are float32 WAV since 2026-11-28 (int16
+rounding alone changed live-vs-replay outcomes); pipeline_eval reads both formats.
+BT earbuds deliver ~1s of exact zeros at capture start (HFP switch); the panel shows
+"Starting mic…" until the first non-silent buffer (`audio` event). Personal audio and truth
+stay OUTSIDE git. Copy recordings worth keeping into eval-set: `recordings/` is pruned
+to the newest 10 on every session. Recordings carry provenance: a `build` event (git
+commit, `-dirty` if uncommitted; stamped into Info.plist by build.sh) and
+`segment … range=START-END` WAV sample ranges. Never align by event `t`: it lags the
+audio by up to ~3s because forced caps split at an earlier quiet frame. Recordings made
+before 2026-11-28 have neither. `./build.sh run` uses `open -n`: plain `open` no-ops
+into a running stale instance (the live app once ran a build 4 commits old).
+
 eval/harness/build.sh builds pipeline_eval (core+transcriber as one module);
 eval/harness/run-corpus.sh validates the synthetic corpus plus the -54dB quiet regression — must stay 8/8.
 (The script pins `LC_ALL=en_US.UTF-8`: Arabic label-length gates use bash `${#var}`,
 which counts UTF-8 bytes under a C/unset locale — a background shell once produced a
 false `runon-clean-x10` FAIL at "len=66" for a correct 36-char label.)
+
+## Surgical acoustic tie-breakers (live in production, 2026-11-29 — do not regress)
+
+`NawahAcousticScorer` (`DhikrAppleML`, bundled via `Decoder_fp32.mlmodelc` + `nawah_joiner.bin` +
+`tokenizer_bpe1024.json`, ~9.5 MB) is wired into `FreeformDetectionPipeline.ingestFinalAssisted`
+and `SessionController` as **three narrow A-vs-B tie-breakers** (`PIPELINE_ACOUSTIC_ASSIST=0`
+disables):
+1. **Absorption bypass**: active extension vs. bare-prefix match (bare wins by `>= +4.0` nats).
+2. **Low-coverage prefix recovery**: short prefix at `< 0.75` coverage vs. its `prefixRelations`
+   extensions (`>= +6.0` nats and `>= +3.0` over runner-up).
+3. **Super-phrase & pre-birth discovery guard**: speculative super-phrase vs. overlapped fuzzy
+   library prefix (`>= +5.0` nats); brand-new discovery vs. top-4 confusable library/custom
+   adhkar (`>= +3.0` same-scale / `>= +6.0` shorter prefix).
+
+**Hard-won trap (do not regress):** NEVER gate acceptance against the blank-only null
+`log P("" | X)`. TDT `duration=4` blank hops make `P("" | X)` artificially cheap on long/fast
+blurred speech (`01-43 seg4` arshi ×3 scored `-73.9` vs. null `-35.6`), collapsing the
+17-recording scoreboard from `6.3/18` to `2.3/18`. Acoustic likelihoods are reliable only for
+**relative A-vs-B hypothesis competition** with dynamic `maxRepetitions` scaled from greedy
+token mass (never a hardcoded `5` cap). Clean known recitation fires 0 scorer calls.
+
+Measured validation (2026-11-29):
+- `swift test`: 234/234 `DhikrCoreTests` + 4/4 `DhikrAudioMacTests` passing.
+- `run-corpus.sh` with `PIPELINE_ACOUSTIC_ASSIST=1`: 33/33 open-set + 33/33 closed-set.
+- `real-scoreboard.py --seeds 2` (17 recordings × 3 runs): blocks `36.0 → 32.7` (vs 27 expected),
+  spurious reps `33.3 → 19.7`, counts in range `6.3 → 8.0 / 18` with zero regressions.
+- `./build.sh`: universal `arm64+x86_64`, `minos 14.0 / sdk 27.2`, `"Dhikr Development"` signed.
+- iOS portability (`DhikrCore` + `DhikrAppleML` for `generic/platform=iOS`): PASS.
 Real accuracy work: replay session recordings
 (~/Library/Application Support/Dhikr/recordings/*.wav) through
 ./.build/evalharness/pipeline_eval <wav> <dhikrId> and compare COUNT vs actual.

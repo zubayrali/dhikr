@@ -583,7 +583,7 @@ struct SessionPanelView: View {
                         .foregroundStyle(DS.Colors.accent)
                         .font(DS.Typography.footnote)
                         .symbolEffect(.pulse)
-                    Text("Listening freely")
+                    Text(controller.micReady ? "Listening freely" : "Starting mic…")
                         .font(DS.Typography.footnote)
                         .foregroundStyle(DS.Colors.secondaryText)
                 } else {
@@ -792,8 +792,8 @@ struct SessionPanelView: View {
                         .foregroundStyle(DS.Colors.accent)
                         .font(DS.Typography.footnote)
                         .symbolEffect(.pulse)
-                    Text(controller.inputDeviceName.isEmpty
-                         ? "Listening"
+                    Text(!controller.micReady ? "Starting mic…"
+                         : controller.inputDeviceName.isEmpty ? "Listening"
                          : controller.inputDeviceName)
                         .font(DS.Typography.footnote)
                         .foregroundStyle(DS.Colors.secondaryText)

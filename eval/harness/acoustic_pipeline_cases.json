@@ -1,0 +1,1730 @@
+{
+ "recordings": {
+  "06-45-11Z": [
+   {
+    "segment": 0,
+    "exact": [
+     {
+      "name": "salawat-full-x1",
+      "text": "اللهم صل على سيدنا محمد عبدك ورسولك النبي الأمي وعلى آله وصحبه وسلم"
+     },
+     {
+      "name": "salawat-plain-x1",
+      "text": "اللهم صل على سيدنا محمد عبدك ورسولك النبي الامي وعلى اله وصحبه وسلم"
+     },
+     {
+      "name": "istighfar-negative-x1",
+      "text": "استغفر الله"
+     },
+     {
+      "name": "istighfar-negative-x2",
+      "text": "استغفر الله استغفر الله"
+     }
+    ],
+    "loops": [
+     {
+      "name": "salawat-full",
+      "phrase": "اللهم صل على سيدنا محمد عبدك ورسولك النبي الأمي وعلى آله وصحبه وسلم",
+      "minRepetitions": 1,
+      "maxRepetitions": 2
+     }
+    ]
+   },
+   {
+    "segment": 1,
+    "exact": [
+     {
+      "name": "salawat-full-x1",
+      "text": "اللهم صل على سيدنا محمد عبدك ورسولك النبي الأمي وعلى آله وصحبه وسلم"
+     },
+     {
+      "name": "salawat-full-x2",
+      "text": "اللهم صل على سيدنا محمد عبدك ورسولك النبي الأمي وعلى آله وصحبه وسلم اللهم صل على سيدنا محمد عبدك ورسولك النبي الأمي وعلى آله وصحبه وسلم"
+     },
+     {
+      "name": "salawat-plain-x1",
+      "text": "اللهم صل على سيدنا محمد عبدك ورسولك النبي الامي وعلى اله وصحبه وسلم"
+     },
+     {
+      "name": "salawat-plain-x2",
+      "text": "اللهم صل على سيدنا محمد عبدك ورسولك النبي الامي وعلى اله وصحبه وسلم اللهم صل على سيدنا محمد عبدك ورسولك النبي الامي وعلى اله وصحبه وسلم"
+     }
+    ],
+    "loops": [
+     {
+      "name": "salawat-full",
+      "phrase": "اللهم صل على سيدنا محمد عبدك ورسولك النبي الأمي وعلى آله وصحبه وسلم",
+      "minRepetitions": 1,
+      "maxRepetitions": 2
+     }
+    ]
+   },
+   {
+    "segment": 5,
+    "exact": [
+     {
+      "name": "tahlil-x6",
+      "text": "لا إله إلا الله لا إله إلا الله لا إله إلا الله لا إله إلا الله لا إله إلا الله لا إله إلا الله"
+     },
+     {
+      "name": "tahlil-x7",
+      "text": "لا إله إلا الله لا إله إلا الله لا إله إلا الله لا إله إلا الله لا إله إلا الله لا إله إلا الله لا إله إلا الله"
+     },
+     {
+      "name": "tahlil-x8",
+      "text": "لا إله إلا الله لا إله إلا الله لا إله إلا الله لا إله إلا الله لا إله إلا الله لا إله إلا الله لا إله إلا الله لا إله إلا الله"
+     },
+     {
+      "name": "istighfar-negative-x7",
+      "text": "استغفر الله استغفر الله استغفر الله استغفر الله استغفر الله استغفر الله استغفر الله"
+     }
+    ],
+    "loops": [
+     {
+      "name": "tahlil",
+      "phrase": "لا إله إلا الله",
+      "minRepetitions": 5,
+      "maxRepetitions": 9
+     }
+    ]
+   }
+  ],
+  "08-47-58Z": [
+   {
+    "segment": 0,
+    "exact": [
+     {
+      "name": "nasir-full-x1",
+      "text": "حسبي الله ونعم الوكيل نعم المولى ونعم النصير"
+     },
+     {
+      "name": "nasir-full-x2",
+      "text": "حسبي الله ونعم الوكيل نعم المولى ونعم النصير حسبي الله ونعم الوكيل نعم المولى ونعم النصير"
+     },
+     {
+      "name": "miner-label-x1",
+      "text": "الله ونعم الوكيل نعم المولي ونعم النثير"
+     },
+     {
+      "name": "miner-label-x2",
+      "text": "الله ونعم الوكيل نعم المولي ونعم النثير الله ونعم الوكيل نعم المولي ونعم النثير"
+     },
+     {
+      "name": "hasbunallah-x1",
+      "text": "حسبنا الله ونعم الوكيل"
+     },
+     {
+      "name": "hasbunallah-x2",
+      "text": "حسبنا الله ونعم الوكيل حسبنا الله ونعم الوكيل"
+     }
+    ],
+    "loops": [
+     {
+      "name": "nasir-full",
+      "phrase": "حسبي الله ونعم الوكيل نعم المولى ونعم النصير",
+      "minRepetitions": 1,
+      "maxRepetitions": 3
+     }
+    ]
+   },
+   {
+    "segment": 1,
+    "exact": [
+     {
+      "name": "nasir-full-x1",
+      "text": "حسبي الله ونعم الوكيل نعم المولى ونعم النصير"
+     },
+     {
+      "name": "nasir-full-x2",
+      "text": "حسبي الله ونعم الوكيل نعم المولى ونعم النصير حسبي الله ونعم الوكيل نعم المولى ونعم النصير"
+     },
+     {
+      "name": "miner-label-x1",
+      "text": "الله ونعم الوكيل نعم المولي ونعم النثير"
+     },
+     {
+      "name": "miner-label-x2",
+      "text": "الله ونعم الوكيل نعم المولي ونعم النثير الله ونعم الوكيل نعم المولي ونعم النثير"
+     },
+     {
+      "name": "hasbunallah-x1",
+      "text": "حسبنا الله ونعم الوكيل"
+     },
+     {
+      "name": "hasbunallah-x2",
+      "text": "حسبنا الله ونعم الوكيل حسبنا الله ونعم الوكيل"
+     }
+    ],
+    "loops": [
+     {
+      "name": "nasir-full",
+      "phrase": "حسبي الله ونعم الوكيل نعم المولى ونعم النصير",
+      "minRepetitions": 1,
+      "maxRepetitions": 3
+     }
+    ]
+   },
+   {
+    "segment": 2,
+    "exact": [
+     {
+      "name": "nasir-full-x1",
+      "text": "حسبي الله ونعم الوكيل نعم المولى ونعم النصير"
+     },
+     {
+      "name": "nasir-full-x2",
+      "text": "حسبي الله ونعم الوكيل نعم المولى ونعم النصير حسبي الله ونعم الوكيل نعم المولى ونعم النصير"
+     },
+     {
+      "name": "miner-label-x1",
+      "text": "الله ونعم الوكيل نعم المولي ونعم النثير"
+     },
+     {
+      "name": "miner-label-x2",
+      "text": "الله ونعم الوكيل نعم المولي ونعم النثير الله ونعم الوكيل نعم المولي ونعم النثير"
+     },
+     {
+      "name": "hasbunallah-x1",
+      "text": "حسبنا الله ونعم الوكيل"
+     },
+     {
+      "name": "hasbunallah-x2",
+      "text": "حسبنا الله ونعم الوكيل حسبنا الله ونعم الوكيل"
+     }
+    ],
+    "loops": [
+     {
+      "name": "nasir-full",
+      "phrase": "حسبي الله ونعم الوكيل نعم المولى ونعم النصير",
+      "minRepetitions": 1,
+      "maxRepetitions": 3
+     }
+    ]
+   },
+   {
+    "segment": 5,
+    "exact": [
+     {
+      "name": "arshi-x1",
+      "text": "حسبي الله لا إله إلا هو عليه توكلت وهو رب العرش العظيم"
+     },
+     {
+      "name": "arshi-x2",
+      "text": "حسبي الله لا إله إلا هو عليه توكلت وهو رب العرش العظيم حسبي الله لا إله إلا هو عليه توكلت وهو رب العرش العظيم"
+     },
+     {
+      "name": "arshi-x3",
+      "text": "حسبي الله لا إله إلا هو عليه توكلت وهو رب العرش العظيم حسبي الله لا إله إلا هو عليه توكلت وهو رب العرش العظيم حسبي الله لا إله إلا هو عليه توكلت وهو رب العرش العظيم"
+     },
+     {
+      "name": "tahlil-x2",
+      "text": "لا إله إلا الله لا إله إلا الله"
+     },
+     {
+      "name": "tahlil-x3",
+      "text": "لا إله إلا الله لا إله إلا الله لا إله إلا الله"
+     },
+     {
+      "name": "tahlil-x4",
+      "text": "لا إله إلا الله لا إله إلا الله لا إله إلا الله لا إله إلا الله"
+     }
+    ],
+    "loops": [
+     {
+      "name": "arshi",
+      "phrase": "حسبي الله لا إله إلا هو عليه توكلت وهو رب العرش العظيم",
+      "minRepetitions": 1,
+      "maxRepetitions": 3
+     },
+     {
+      "name": "tahlil",
+      "phrase": "لا إله إلا الله",
+      "minRepetitions": 2,
+      "maxRepetitions": 5
+     }
+    ],
+    "local": [
+     {
+      "segment": 5,
+      "probe": "لا اله الا الله",
+      "alternatives": [
+       {
+        "name": "arshi-huwa-fragment",
+        "text": "لا اله الا هو"
+       },
+       {
+        "name": "arshi-allah-fragment",
+        "text": "لا اله الا الله"
+       }
+      ],
+      "marginFrames": 2
+     }
+    ]
+   },
+   {
+    "segment": 6,
+    "exact": [
+     {
+      "name": "arshi-x1",
+      "text": "حسبي الله لا إله إلا هو عليه توكلت وهو رب العرش العظيم"
+     },
+     {
+      "name": "arshi-x2",
+      "text": "حسبي الله لا إله إلا هو عليه توكلت وهو رب العرش العظيم حسبي الله لا إله إلا هو عليه توكلت وهو رب العرش العظيم"
+     },
+     {
+      "name": "arshi-x3",
+      "text": "حسبي الله لا إله إلا هو عليه توكلت وهو رب العرش العظيم حسبي الله لا إله إلا هو عليه توكلت وهو رب العرش العظيم حسبي الله لا إله إلا هو عليه توكلت وهو رب العرش العظيم"
+     },
+     {
+      "name": "tahlil-x2",
+      "text": "لا إله إلا الله لا إله إلا الله"
+     },
+     {
+      "name": "tahlil-x3",
+      "text": "لا إله إلا الله لا إله إلا الله لا إله إلا الله"
+     },
+     {
+      "name": "tahlil-x4",
+      "text": "لا إله إلا الله لا إله إلا الله لا إله إلا الله لا إله إلا الله"
+     }
+    ],
+    "loops": [
+     {
+      "name": "arshi",
+      "phrase": "حسبي الله لا إله إلا هو عليه توكلت وهو رب العرش العظيم",
+      "minRepetitions": 1,
+      "maxRepetitions": 3
+     },
+     {
+      "name": "tahlil",
+      "phrase": "لا إله إلا الله",
+      "minRepetitions": 2,
+      "maxRepetitions": 5
+     }
+    ],
+    "local": [
+     {
+      "segment": 6,
+      "probe": "لا اله الا الله",
+      "alternatives": [
+       {
+        "name": "arshi-huwa-fragment",
+        "text": "لا اله الا هو"
+       },
+       {
+        "name": "arshi-allah-fragment",
+        "text": "لا اله الا الله"
+       }
+      ],
+      "marginFrames": 2
+     }
+    ]
+   }
+  ],
+  "03-27-52Z": [
+   {
+    "segment": 0,
+    "exact": [
+     {
+      "name": "composite-full-x1",
+      "text": "اللهم اغفر لي اللهم ارزقني اللهم انصرني على من ظلمني سبحان الله والحمد لله ولا إله إلا الله والله أكبر ولا حول ولا قوة إلا بالله العلي العظيم"
+     },
+     {
+      "name": "rabbi-part-x1",
+      "text": "اللهم اغفر لي اللهم ارزقني اللهم انصرني على من ظلمني"
+     },
+     {
+      "name": "baqiyat-part-x1",
+      "text": "سبحان الله والحمد لله ولا إله إلا الله والله أكبر"
+     },
+     {
+      "name": "hawqala-part-x1",
+      "text": "لا حول ولا قوة إلا بالله العلي العظيم"
+     }
+    ],
+    "loops": [
+     {
+      "name": "composite-full",
+      "phrase": "اللهم اغفر لي اللهم ارزقني اللهم انصرني على من ظلمني سبحان الله والحمد لله ولا إله إلا الله والله أكبر ولا حول ولا قوة إلا بالله العلي العظيم",
+      "minRepetitions": 1,
+      "maxRepetitions": 2
+     }
+    ]
+   },
+   {
+    "segment": 1,
+    "exact": [
+     {
+      "name": "composite-full-x1",
+      "text": "اللهم اغفر لي اللهم ارزقني اللهم انصرني على من ظلمني سبحان الله والحمد لله ولا إله إلا الله والله أكبر ولا حول ولا قوة إلا بالله العلي العظيم"
+     },
+     {
+      "name": "rabbi-part-x1",
+      "text": "اللهم اغفر لي اللهم ارزقني اللهم انصرني على من ظلمني"
+     },
+     {
+      "name": "baqiyat-part-x1",
+      "text": "سبحان الله والحمد لله ولا إله إلا الله والله أكبر"
+     },
+     {
+      "name": "hawqala-part-x1",
+      "text": "لا حول ولا قوة إلا بالله العلي العظيم"
+     }
+    ],
+    "loops": [
+     {
+      "name": "composite-full",
+      "phrase": "اللهم اغفر لي اللهم ارزقني اللهم انصرني على من ظلمني سبحان الله والحمد لله ولا إله إلا الله والله أكبر ولا حول ولا قوة إلا بالله العلي العظيم",
+      "minRepetitions": 1,
+      "maxRepetitions": 2
+     }
+    ]
+   },
+   {
+    "segment": 2,
+    "exact": [
+     {
+      "name": "composite-full-x1",
+      "text": "اللهم اغفر لي اللهم ارزقني اللهم انصرني على من ظلمني سبحان الله والحمد لله ولا إله إلا الله والله أكبر ولا حول ولا قوة إلا بالله العلي العظيم"
+     },
+     {
+      "name": "rabbi-part-x1",
+      "text": "اللهم اغفر لي اللهم ارزقني اللهم انصرني على من ظلمني"
+     },
+     {
+      "name": "baqiyat-part-x1",
+      "text": "سبحان الله والحمد لله ولا إله إلا الله والله أكبر"
+     },
+     {
+      "name": "hawqala-part-x1",
+      "text": "لا حول ولا قوة إلا بالله العلي العظيم"
+     }
+    ],
+    "loops": [
+     {
+      "name": "composite-full",
+      "phrase": "اللهم اغفر لي اللهم ارزقني اللهم انصرني على من ظلمني سبحان الله والحمد لله ولا إله إلا الله والله أكبر ولا حول ولا قوة إلا بالله العلي العظيم",
+      "minRepetitions": 1,
+      "maxRepetitions": 2
+     }
+    ]
+   },
+   {
+    "segment": 3,
+    "exact": [
+     {
+      "name": "composite-full-x1",
+      "text": "اللهم اغفر لي اللهم ارزقني اللهم انصرني على من ظلمني سبحان الله والحمد لله ولا إله إلا الله والله أكبر ولا حول ولا قوة إلا بالله العلي العظيم"
+     },
+     {
+      "name": "rabbi-part-x1",
+      "text": "اللهم اغفر لي اللهم ارزقني اللهم انصرني على من ظلمني"
+     },
+     {
+      "name": "baqiyat-part-x1",
+      "text": "سبحان الله والحمد لله ولا إله إلا الله والله أكبر"
+     },
+     {
+      "name": "hawqala-part-x1",
+      "text": "لا حول ولا قوة إلا بالله العلي العظيم"
+     }
+    ],
+    "loops": [
+     {
+      "name": "composite-full",
+      "phrase": "اللهم اغفر لي اللهم ارزقني اللهم انصرني على من ظلمني سبحان الله والحمد لله ولا إله إلا الله والله أكبر ولا حول ولا قوة إلا بالله العلي العظيم",
+      "minRepetitions": 1,
+      "maxRepetitions": 2
+     }
+    ]
+   }
+  ],
+  "21-14-39Z": [
+   {
+    "segment": 0,
+    "exact": [
+     {
+      "name": "istighfar-x3",
+      "text": "استغفر الله استغفر الله استغفر الله"
+     },
+     {
+      "name": "istighfar-x4",
+      "text": "استغفر الله استغفر الله استغفر الله استغفر الله"
+     },
+     {
+      "name": "istighfar-x5",
+      "text": "استغفر الله استغفر الله استغفر الله استغفر الله استغفر الله"
+     },
+     {
+      "name": "false-discovery-x4",
+      "text": "لا يستغفره الله لا يستغفره الله لا يستغفره الله لا يستغفره الله"
+     },
+     {
+      "name": "allahuakbar-negative-x1",
+      "text": "الله أكبر"
+     },
+     {
+      "name": "allahuakbar-negative-x2",
+      "text": "الله أكبر الله أكبر"
+     }
+    ],
+    "loops": [
+     {
+      "name": "istighfar",
+      "phrase": "استغفر الله",
+      "minRepetitions": 3,
+      "maxRepetitions": 9
+     }
+    ]
+   },
+   {
+    "segment": 1,
+    "exact": [
+     {
+      "name": "istighfar-x3",
+      "text": "استغفر الله استغفر الله استغفر الله"
+     },
+     {
+      "name": "istighfar-x4",
+      "text": "استغفر الله استغفر الله استغفر الله استغفر الله"
+     },
+     {
+      "name": "istighfar-x5",
+      "text": "استغفر الله استغفر الله استغفر الله استغفر الله استغفر الله"
+     },
+     {
+      "name": "false-discovery-x4",
+      "text": "لا يستغفره الله لا يستغفره الله لا يستغفره الله لا يستغفره الله"
+     },
+     {
+      "name": "allahuakbar-negative-x1",
+      "text": "الله أكبر"
+     },
+     {
+      "name": "allahuakbar-negative-x2",
+      "text": "الله أكبر الله أكبر"
+     }
+    ],
+    "loops": [
+     {
+      "name": "istighfar",
+      "phrase": "استغفر الله",
+      "minRepetitions": 3,
+      "maxRepetitions": 9
+     }
+    ]
+   },
+   {
+    "segment": 2,
+    "exact": [
+     {
+      "name": "istighfar-x3",
+      "text": "استغفر الله استغفر الله استغفر الله"
+     },
+     {
+      "name": "istighfar-x4",
+      "text": "استغفر الله استغفر الله استغفر الله استغفر الله"
+     },
+     {
+      "name": "istighfar-x5",
+      "text": "استغفر الله استغفر الله استغفر الله استغفر الله استغفر الله"
+     },
+     {
+      "name": "false-discovery-x4",
+      "text": "لا يستغفره الله لا يستغفره الله لا يستغفره الله لا يستغفره الله"
+     },
+     {
+      "name": "allahuakbar-negative-x1",
+      "text": "الله أكبر"
+     },
+     {
+      "name": "allahuakbar-negative-x2",
+      "text": "الله أكبر الله أكبر"
+     }
+    ],
+    "loops": [
+     {
+      "name": "istighfar",
+      "phrase": "استغفر الله",
+      "minRepetitions": 3,
+      "maxRepetitions": 9
+     }
+    ]
+   },
+   {
+    "segment": 3,
+    "exact": [
+     {
+      "name": "istighfar-x3",
+      "text": "استغفر الله استغفر الله استغفر الله"
+     },
+     {
+      "name": "istighfar-x4",
+      "text": "استغفر الله استغفر الله استغفر الله استغفر الله"
+     },
+     {
+      "name": "istighfar-x5",
+      "text": "استغفر الله استغفر الله استغفر الله استغفر الله استغفر الله"
+     },
+     {
+      "name": "false-discovery-x4",
+      "text": "لا يستغفره الله لا يستغفره الله لا يستغفره الله لا يستغفره الله"
+     },
+     {
+      "name": "allahuakbar-negative-x1",
+      "text": "الله أكبر"
+     },
+     {
+      "name": "allahuakbar-negative-x2",
+      "text": "الله أكبر الله أكبر"
+     }
+    ],
+    "loops": [
+     {
+      "name": "istighfar",
+      "phrase": "استغفر الله",
+      "minRepetitions": 3,
+      "maxRepetitions": 9
+     }
+    ]
+   },
+   {
+    "segment": 5,
+    "exact": [
+     {
+      "name": "istighfar-x2",
+      "text": "استغفر الله استغفر الله"
+     },
+     {
+      "name": "istighfar-x3",
+      "text": "استغفر الله استغفر الله استغفر الله"
+     },
+     {
+      "name": "istighfar-x4",
+      "text": "استغفر الله استغفر الله استغفر الله استغفر الله"
+     },
+     {
+      "name": "custom-full-x1",
+      "text": "استغفر الله العظيم ان الله غفور رحيم"
+     },
+     {
+      "name": "custom-full-x2",
+      "text": "استغفر الله العظيم ان الله غفور رحيم استغفر الله العظيم ان الله غفور رحيم"
+     },
+     {
+      "name": "allahuakbar-x1",
+      "text": "الله أكبر"
+     },
+     {
+      "name": "allahuakbar-x2",
+      "text": "الله أكبر الله أكبر"
+     },
+     {
+      "name": "istighfar-akbar-mix-x1",
+      "text": "استغفر الله الله أكبر استغفر الله"
+     }
+    ],
+    "loops": [
+     {
+      "name": "istighfar",
+      "phrase": "استغفر الله",
+      "minRepetitions": 2,
+      "maxRepetitions": 6
+     },
+     {
+      "name": "custom-full",
+      "phrase": "استغفر الله العظيم ان الله غفور رحيم",
+      "minRepetitions": 1,
+      "maxRepetitions": 2
+     }
+    ],
+    "local": [
+     {
+      "segment": 5,
+      "probe": "الله أكبر",
+      "alternatives": [
+       {
+        "name": "ilah-allah-ghafur",
+        "text": "إلا الله غفور"
+       },
+       {
+        "name": "allah-ghafur",
+        "text": "الله غفور"
+       },
+       {
+        "name": "ghafur-rahim",
+        "text": "غفور رحيم"
+       },
+       {
+        "name": "istighfar-allah",
+        "text": "استغفر الله"
+       }
+      ],
+      "marginFrames": 2,
+      "transcriptSubstring": "الله اكبر"
+     }
+    ]
+   },
+   {
+    "segment": 6,
+    "exact": [
+     {
+      "name": "istighfar-x2",
+      "text": "استغفر الله استغفر الله"
+     },
+     {
+      "name": "istighfar-x3",
+      "text": "استغفر الله استغفر الله استغفر الله"
+     },
+     {
+      "name": "istighfar-x4",
+      "text": "استغفر الله استغفر الله استغفر الله استغفر الله"
+     },
+     {
+      "name": "custom-full-x1",
+      "text": "استغفر الله العظيم ان الله غفور رحيم"
+     },
+     {
+      "name": "custom-full-x2",
+      "text": "استغفر الله العظيم ان الله غفور رحيم استغفر الله العظيم ان الله غفور رحيم"
+     },
+     {
+      "name": "allahuakbar-x1",
+      "text": "الله أكبر"
+     },
+     {
+      "name": "allahuakbar-x2",
+      "text": "الله أكبر الله أكبر"
+     },
+     {
+      "name": "istighfar-akbar-mix-x1",
+      "text": "استغفر الله الله أكبر استغفر الله"
+     }
+    ],
+    "loops": [
+     {
+      "name": "istighfar",
+      "phrase": "استغفر الله",
+      "minRepetitions": 2,
+      "maxRepetitions": 6
+     },
+     {
+      "name": "custom-full",
+      "phrase": "استغفر الله العظيم ان الله غفور رحيم",
+      "minRepetitions": 1,
+      "maxRepetitions": 2
+     }
+    ],
+    "local": [
+     {
+      "segment": 6,
+      "probe": "الله أكبر",
+      "alternatives": [
+       {
+        "name": "ilah-allah-ghafur",
+        "text": "إلا الله غفور"
+       },
+       {
+        "name": "allah-ghafur",
+        "text": "الله غفور"
+       },
+       {
+        "name": "ghafur-rahim",
+        "text": "غفور رحيم"
+       },
+       {
+        "name": "istighfar-allah",
+        "text": "استغفر الله"
+       }
+      ],
+      "marginFrames": 2,
+      "transcriptSubstring": "الله اكبر"
+     }
+    ]
+   },
+   {
+    "segment": 12,
+    "exact": [
+     {
+      "name": "istighfar-x2",
+      "text": "استغفر الله استغفر الله"
+     },
+     {
+      "name": "istighfar-x3",
+      "text": "استغفر الله استغفر الله استغفر الله"
+     },
+     {
+      "name": "istighfar-x4",
+      "text": "استغفر الله استغفر الله استغفر الله استغفر الله"
+     },
+     {
+      "name": "custom-full-x1",
+      "text": "استغفر الله العظيم ان الله غفور رحيم"
+     },
+     {
+      "name": "custom-full-x2",
+      "text": "استغفر الله العظيم ان الله غفور رحيم استغفر الله العظيم ان الله غفور رحيم"
+     },
+     {
+      "name": "allahuakbar-x1",
+      "text": "الله أكبر"
+     },
+     {
+      "name": "allahuakbar-x2",
+      "text": "الله أكبر الله أكبر"
+     },
+     {
+      "name": "istighfar-akbar-mix-x1",
+      "text": "استغفر الله الله أكبر استغفر الله"
+     }
+    ],
+    "loops": [
+     {
+      "name": "istighfar",
+      "phrase": "استغفر الله",
+      "minRepetitions": 2,
+      "maxRepetitions": 6
+     },
+     {
+      "name": "custom-full",
+      "phrase": "استغفر الله العظيم ان الله غفور رحيم",
+      "minRepetitions": 1,
+      "maxRepetitions": 2
+     }
+    ],
+    "local": [
+     {
+      "segment": 12,
+      "probe": "الله أكبر",
+      "alternatives": [
+       {
+        "name": "ilah-allah-ghafur",
+        "text": "إلا الله غفور"
+       },
+       {
+        "name": "allah-ghafur",
+        "text": "الله غفور"
+       },
+       {
+        "name": "ghafur-rahim",
+        "text": "غفور رحيم"
+       },
+       {
+        "name": "istighfar-allah",
+        "text": "استغفر الله"
+       }
+      ],
+      "marginFrames": 2,
+      "transcriptSubstring": "الله اكبر"
+     }
+    ]
+   }
+  ],
+  "22-59-08Z": [
+   {
+    "segment": 0,
+    "exact": [
+     {
+      "name": "custom-full-x1",
+      "text": "استغفر الله العظيم ان الله غفور رحيم"
+     },
+     {
+      "name": "custom-full-x2",
+      "text": "استغفر الله العظيم ان الله غفور رحيم استغفر الله العظيم ان الله غفور رحيم"
+     },
+     {
+      "name": "false-rotation-x1",
+      "text": "غفور استغفر الله العظيم الا الله"
+     },
+     {
+      "name": "false-rotation-x2",
+      "text": "غفور استغفر الله العظيم الا الله غفور استغفر الله العظيم الا الله"
+     },
+     {
+      "name": "subhan-negative-x1",
+      "text": "سبحان الله"
+     },
+     {
+      "name": "subhan-negative-x2",
+      "text": "سبحان الله سبحان الله"
+     }
+    ],
+    "loops": [
+     {
+      "name": "custom-full",
+      "phrase": "استغفر الله العظيم ان الله غفور رحيم",
+      "minRepetitions": 1,
+      "maxRepetitions": 3
+     },
+     {
+      "name": "false-rotation",
+      "phrase": "غفور استغفر الله العظيم الا الله",
+      "minRepetitions": 1,
+      "maxRepetitions": 3
+     }
+    ]
+   },
+   {
+    "segment": 1,
+    "exact": [
+     {
+      "name": "custom-full-x1",
+      "text": "استغفر الله العظيم ان الله غفور رحيم"
+     },
+     {
+      "name": "custom-full-x2",
+      "text": "استغفر الله العظيم ان الله غفور رحيم استغفر الله العظيم ان الله غفور رحيم"
+     },
+     {
+      "name": "false-rotation-x1",
+      "text": "غفور استغفر الله العظيم الا الله"
+     },
+     {
+      "name": "false-rotation-x2",
+      "text": "غفور استغفر الله العظيم الا الله غفور استغفر الله العظيم الا الله"
+     },
+     {
+      "name": "subhan-negative-x1",
+      "text": "سبحان الله"
+     },
+     {
+      "name": "subhan-negative-x2",
+      "text": "سبحان الله سبحان الله"
+     }
+    ],
+    "loops": [
+     {
+      "name": "custom-full",
+      "phrase": "استغفر الله العظيم ان الله غفور رحيم",
+      "minRepetitions": 1,
+      "maxRepetitions": 3
+     },
+     {
+      "name": "false-rotation",
+      "phrase": "غفور استغفر الله العظيم الا الله",
+      "minRepetitions": 1,
+      "maxRepetitions": 3
+     }
+    ]
+   },
+   {
+    "segment": 2,
+    "exact": [
+     {
+      "name": "custom-full-x1",
+      "text": "استغفر الله العظيم ان الله غفور رحيم"
+     },
+     {
+      "name": "custom-full-x2",
+      "text": "استغفر الله العظيم ان الله غفور رحيم استغفر الله العظيم ان الله غفور رحيم"
+     },
+     {
+      "name": "false-rotation-x1",
+      "text": "غفور استغفر الله العظيم الا الله"
+     },
+     {
+      "name": "false-rotation-x2",
+      "text": "غفور استغفر الله العظيم الا الله غفور استغفر الله العظيم الا الله"
+     },
+     {
+      "name": "subhan-negative-x1",
+      "text": "سبحان الله"
+     },
+     {
+      "name": "subhan-negative-x2",
+      "text": "سبحان الله سبحان الله"
+     }
+    ],
+    "loops": [
+     {
+      "name": "custom-full",
+      "phrase": "استغفر الله العظيم ان الله غفور رحيم",
+      "minRepetitions": 1,
+      "maxRepetitions": 3
+     },
+     {
+      "name": "false-rotation",
+      "phrase": "غفور استغفر الله العظيم الا الله",
+      "minRepetitions": 1,
+      "maxRepetitions": 3
+     }
+    ]
+   },
+   {
+    "segment": 3,
+    "exact": [
+     {
+      "name": "custom-full-x1",
+      "text": "استغفر الله العظيم ان الله غفور رحيم"
+     },
+     {
+      "name": "custom-full-x2",
+      "text": "استغفر الله العظيم ان الله غفور رحيم استغفر الله العظيم ان الله غفور رحيم"
+     },
+     {
+      "name": "false-rotation-x1",
+      "text": "غفور استغفر الله العظيم الا الله"
+     },
+     {
+      "name": "false-rotation-x2",
+      "text": "غفور استغفر الله العظيم الا الله غفور استغفر الله العظيم الا الله"
+     },
+     {
+      "name": "subhan-negative-x1",
+      "text": "سبحان الله"
+     },
+     {
+      "name": "subhan-negative-x2",
+      "text": "سبحان الله سبحان الله"
+     }
+    ],
+    "loops": [
+     {
+      "name": "custom-full",
+      "phrase": "استغفر الله العظيم ان الله غفور رحيم",
+      "minRepetitions": 1,
+      "maxRepetitions": 3
+     },
+     {
+      "name": "false-rotation",
+      "phrase": "غفور استغفر الله العظيم الا الله",
+      "minRepetitions": 1,
+      "maxRepetitions": 3
+     }
+    ]
+   },
+   {
+    "segment": 4,
+    "exact": [
+     {
+      "name": "custom-full-x1",
+      "text": "استغفر الله العظيم ان الله غفور رحيم"
+     },
+     {
+      "name": "custom-full-x2",
+      "text": "استغفر الله العظيم ان الله غفور رحيم استغفر الله العظيم ان الله غفور رحيم"
+     },
+     {
+      "name": "false-rotation-x1",
+      "text": "غفور استغفر الله العظيم الا الله"
+     },
+     {
+      "name": "false-rotation-x2",
+      "text": "غفور استغفر الله العظيم الا الله غفور استغفر الله العظيم الا الله"
+     },
+     {
+      "name": "subhan-negative-x1",
+      "text": "سبحان الله"
+     },
+     {
+      "name": "subhan-negative-x2",
+      "text": "سبحان الله سبحان الله"
+     }
+    ],
+    "loops": [
+     {
+      "name": "custom-full",
+      "phrase": "استغفر الله العظيم ان الله غفور رحيم",
+      "minRepetitions": 1,
+      "maxRepetitions": 3
+     },
+     {
+      "name": "false-rotation",
+      "phrase": "غفور استغفر الله العظيم الا الله",
+      "minRepetitions": 1,
+      "maxRepetitions": 3
+     }
+    ]
+   }
+  ],
+  "22-53-36Z": [
+   {
+    "segment": 0,
+    "exact": [
+     {
+      "name": "nasir-full-x1",
+      "text": "حسبي الله ونعم الوكيل نعم المولى ونعم النصير"
+     },
+     {
+      "name": "nasir-full-x2",
+      "text": "حسبي الله ونعم الوكيل نعم المولى ونعم النصير حسبي الله ونعم الوكيل نعم المولى ونعم النصير"
+     },
+     {
+      "name": "rotated-miner-x1",
+      "text": "نعم المولي ونعم النسير حسبي الله ونعم الوكيل"
+     },
+     {
+      "name": "rotated-miner-x2",
+      "text": "نعم المولي ونعم النسير حسبي الله ونعم الوكيل نعم المولي ونعم النسير حسبي الله ونعم الوكيل"
+     },
+     {
+      "name": "hasbunallah-x1",
+      "text": "حسبنا الله ونعم الوكيل"
+     },
+     {
+      "name": "hasbunallah-x2",
+      "text": "حسبنا الله ونعم الوكيل حسبنا الله ونعم الوكيل"
+     },
+     {
+      "name": "hasbi-prefix-x2",
+      "text": "حسبي الله ونعم الوكيل حسبي الله ونعم الوكيل"
+     },
+     {
+      "name": "hasbi-prefix-x3",
+      "text": "حسبي الله ونعم الوكيل حسبي الله ونعم الوكيل حسبي الله ونعم الوكيل"
+     }
+    ],
+    "loops": [
+     {
+      "name": "nasir-full",
+      "phrase": "حسبي الله ونعم الوكيل نعم المولى ونعم النصير",
+      "minRepetitions": 1,
+      "maxRepetitions": 3
+     },
+     {
+      "name": "hasbunallah",
+      "phrase": "حسبنا الله ونعم الوكيل",
+      "minRepetitions": 1,
+      "maxRepetitions": 3
+     }
+    ]
+   },
+   {
+    "segment": 1,
+    "exact": [
+     {
+      "name": "nasir-full-x1",
+      "text": "حسبي الله ونعم الوكيل نعم المولى ونعم النصير"
+     },
+     {
+      "name": "nasir-full-x2",
+      "text": "حسبي الله ونعم الوكيل نعم المولى ونعم النصير حسبي الله ونعم الوكيل نعم المولى ونعم النصير"
+     },
+     {
+      "name": "rotated-miner-x1",
+      "text": "نعم المولي ونعم النسير حسبي الله ونعم الوكيل"
+     },
+     {
+      "name": "rotated-miner-x2",
+      "text": "نعم المولي ونعم النسير حسبي الله ونعم الوكيل نعم المولي ونعم النسير حسبي الله ونعم الوكيل"
+     },
+     {
+      "name": "hasbunallah-x1",
+      "text": "حسبنا الله ونعم الوكيل"
+     },
+     {
+      "name": "hasbunallah-x2",
+      "text": "حسبنا الله ونعم الوكيل حسبنا الله ونعم الوكيل"
+     },
+     {
+      "name": "hasbi-prefix-x2",
+      "text": "حسبي الله ونعم الوكيل حسبي الله ونعم الوكيل"
+     },
+     {
+      "name": "hasbi-prefix-x3",
+      "text": "حسبي الله ونعم الوكيل حسبي الله ونعم الوكيل حسبي الله ونعم الوكيل"
+     }
+    ],
+    "loops": [
+     {
+      "name": "nasir-full",
+      "phrase": "حسبي الله ونعم الوكيل نعم المولى ونعم النصير",
+      "minRepetitions": 1,
+      "maxRepetitions": 3
+     },
+     {
+      "name": "hasbunallah",
+      "phrase": "حسبنا الله ونعم الوكيل",
+      "minRepetitions": 1,
+      "maxRepetitions": 3
+     }
+    ]
+   }
+  ],
+  "22-25-42Z": [
+   {
+    "segment": 0,
+    "exact": [
+     {
+      "name": "arshi-x1",
+      "text": "حسبي الله لا إله إلا هو عليه توكلت وهو رب العرش العظيم"
+     },
+     {
+      "name": "arshi-x2",
+      "text": "حسبي الله لا إله إلا هو عليه توكلت وهو رب العرش العظيم حسبي الله لا إله إلا هو عليه توكلت وهو رب العرش العظيم"
+     },
+     {
+      "name": "arshi-x3",
+      "text": "حسبي الله لا إله إلا هو عليه توكلت وهو رب العرش العظيم حسبي الله لا إله إلا هو عليه توكلت وهو رب العرش العظيم حسبي الله لا إله إلا هو عليه توكلت وهو رب العرش العظيم"
+     },
+     {
+      "name": "false-discovery-x1",
+      "text": "رزقي الله لا اله الا هو عليك وكده وهو رب"
+     },
+     {
+      "name": "false-discovery-x2",
+      "text": "رزقي الله لا اله الا هو عليك وكده وهو رب رزقي الله لا اله الا هو عليك وكده وهو رب"
+     },
+     {
+      "name": "subhan-negative-x1",
+      "text": "سبحان الله"
+     },
+     {
+      "name": "subhan-negative-x2",
+      "text": "سبحان الله سبحان الله"
+     }
+    ],
+    "loops": [
+     {
+      "name": "arshi",
+      "phrase": "حسبي الله لا إله إلا هو عليه توكلت وهو رب العرش العظيم",
+      "minRepetitions": 1,
+      "maxRepetitions": 3
+     }
+    ]
+   },
+   {
+    "segment": 1,
+    "exact": [
+     {
+      "name": "arshi-x1",
+      "text": "حسبي الله لا إله إلا هو عليه توكلت وهو رب العرش العظيم"
+     },
+     {
+      "name": "arshi-x2",
+      "text": "حسبي الله لا إله إلا هو عليه توكلت وهو رب العرش العظيم حسبي الله لا إله إلا هو عليه توكلت وهو رب العرش العظيم"
+     },
+     {
+      "name": "arshi-x3",
+      "text": "حسبي الله لا إله إلا هو عليه توكلت وهو رب العرش العظيم حسبي الله لا إله إلا هو عليه توكلت وهو رب العرش العظيم حسبي الله لا إله إلا هو عليه توكلت وهو رب العرش العظيم"
+     },
+     {
+      "name": "false-discovery-x1",
+      "text": "رزقي الله لا اله الا هو عليك وكده وهو رب"
+     },
+     {
+      "name": "false-discovery-x2",
+      "text": "رزقي الله لا اله الا هو عليك وكده وهو رب رزقي الله لا اله الا هو عليك وكده وهو رب"
+     },
+     {
+      "name": "subhan-negative-x1",
+      "text": "سبحان الله"
+     },
+     {
+      "name": "subhan-negative-x2",
+      "text": "سبحان الله سبحان الله"
+     }
+    ],
+    "loops": [
+     {
+      "name": "arshi",
+      "phrase": "حسبي الله لا إله إلا هو عليه توكلت وهو رب العرش العظيم",
+      "minRepetitions": 1,
+      "maxRepetitions": 3
+     }
+    ]
+   },
+   {
+    "segment": 2,
+    "exact": [
+     {
+      "name": "arshi-x1",
+      "text": "حسبي الله لا إله إلا هو عليه توكلت وهو رب العرش العظيم"
+     },
+     {
+      "name": "arshi-x2",
+      "text": "حسبي الله لا إله إلا هو عليه توكلت وهو رب العرش العظيم حسبي الله لا إله إلا هو عليه توكلت وهو رب العرش العظيم"
+     },
+     {
+      "name": "arshi-x3",
+      "text": "حسبي الله لا إله إلا هو عليه توكلت وهو رب العرش العظيم حسبي الله لا إله إلا هو عليه توكلت وهو رب العرش العظيم حسبي الله لا إله إلا هو عليه توكلت وهو رب العرش العظيم"
+     },
+     {
+      "name": "false-discovery-x1",
+      "text": "رزقي الله لا اله الا هو عليك وكده وهو رب"
+     },
+     {
+      "name": "false-discovery-x2",
+      "text": "رزقي الله لا اله الا هو عليك وكده وهو رب رزقي الله لا اله الا هو عليك وكده وهو رب"
+     },
+     {
+      "name": "subhan-negative-x1",
+      "text": "سبحان الله"
+     },
+     {
+      "name": "subhan-negative-x2",
+      "text": "سبحان الله سبحان الله"
+     }
+    ],
+    "loops": [
+     {
+      "name": "arshi",
+      "phrase": "حسبي الله لا إله إلا هو عليه توكلت وهو رب العرش العظيم",
+      "minRepetitions": 1,
+      "maxRepetitions": 3
+     }
+    ]
+   },
+   {
+    "segment": 3,
+    "exact": [
+     {
+      "name": "arshi-x1",
+      "text": "حسبي الله لا إله إلا هو عليه توكلت وهو رب العرش العظيم"
+     },
+     {
+      "name": "arshi-x2",
+      "text": "حسبي الله لا إله إلا هو عليه توكلت وهو رب العرش العظيم حسبي الله لا إله إلا هو عليه توكلت وهو رب العرش العظيم"
+     },
+     {
+      "name": "arshi-x3",
+      "text": "حسبي الله لا إله إلا هو عليه توكلت وهو رب العرش العظيم حسبي الله لا إله إلا هو عليه توكلت وهو رب العرش العظيم حسبي الله لا إله إلا هو عليه توكلت وهو رب العرش العظيم"
+     },
+     {
+      "name": "false-discovery-x1",
+      "text": "رزقي الله لا اله الا هو عليك وكده وهو رب"
+     },
+     {
+      "name": "false-discovery-x2",
+      "text": "رزقي الله لا اله الا هو عليك وكده وهو رب رزقي الله لا اله الا هو عليك وكده وهو رب"
+     },
+     {
+      "name": "subhan-negative-x1",
+      "text": "سبحان الله"
+     },
+     {
+      "name": "subhan-negative-x2",
+      "text": "سبحان الله سبحان الله"
+     }
+    ],
+    "loops": [
+     {
+      "name": "arshi",
+      "phrase": "حسبي الله لا إله إلا هو عليه توكلت وهو رب العرش العظيم",
+      "minRepetitions": 1,
+      "maxRepetitions": 3
+     }
+    ]
+   }
+  ],
+  "22-44-48Z": [
+   {
+    "segment": 0,
+    "exact": [
+     {
+      "name": "subhan-x1",
+      "text": "سبحان الله"
+     },
+     {
+      "name": "subhan-x2",
+      "text": "سبحان الله سبحان الله"
+     },
+     {
+      "name": "subhan-x3",
+      "text": "سبحان الله سبحان الله سبحان الله"
+     },
+     {
+      "name": "subhan-x4",
+      "text": "سبحان الله سبحان الله سبحان الله سبحان الله"
+     },
+     {
+      "name": "bukhari-x1",
+      "text": "سبحان الله وبحمده سبحان الله العظيم"
+     },
+     {
+      "name": "bukhari-x2",
+      "text": "سبحان الله وبحمده سبحان الله العظيم سبحان الله وبحمده سبحان الله العظيم"
+     },
+     {
+      "name": "istighfar-negative-x1",
+      "text": "استغفر الله"
+     },
+     {
+      "name": "istighfar-negative-x2",
+      "text": "استغفر الله استغفر الله"
+     }
+    ],
+    "loops": [
+     {
+      "name": "subhan",
+      "phrase": "سبحان الله",
+      "minRepetitions": 1,
+      "maxRepetitions": 5
+     },
+     {
+      "name": "bukhari",
+      "phrase": "سبحان الله وبحمده سبحان الله العظيم",
+      "minRepetitions": 1,
+      "maxRepetitions": 2
+     }
+    ]
+   },
+   {
+    "segment": 1,
+    "exact": [
+     {
+      "name": "subhan-x1",
+      "text": "سبحان الله"
+     },
+     {
+      "name": "subhan-x2",
+      "text": "سبحان الله سبحان الله"
+     },
+     {
+      "name": "subhan-x3",
+      "text": "سبحان الله سبحان الله سبحان الله"
+     },
+     {
+      "name": "subhan-x4",
+      "text": "سبحان الله سبحان الله سبحان الله سبحان الله"
+     },
+     {
+      "name": "bukhari-x1",
+      "text": "سبحان الله وبحمده سبحان الله العظيم"
+     },
+     {
+      "name": "bukhari-x2",
+      "text": "سبحان الله وبحمده سبحان الله العظيم سبحان الله وبحمده سبحان الله العظيم"
+     },
+     {
+      "name": "istighfar-negative-x1",
+      "text": "استغفر الله"
+     },
+     {
+      "name": "istighfar-negative-x2",
+      "text": "استغفر الله استغفر الله"
+     }
+    ],
+    "loops": [
+     {
+      "name": "subhan",
+      "phrase": "سبحان الله",
+      "minRepetitions": 1,
+      "maxRepetitions": 5
+     },
+     {
+      "name": "bukhari",
+      "phrase": "سبحان الله وبحمده سبحان الله العظيم",
+      "minRepetitions": 1,
+      "maxRepetitions": 2
+     }
+    ]
+   },
+   {
+    "segment": 2,
+    "exact": [
+     {
+      "name": "subhan-x1",
+      "text": "سبحان الله"
+     },
+     {
+      "name": "subhan-x2",
+      "text": "سبحان الله سبحان الله"
+     },
+     {
+      "name": "subhan-x3",
+      "text": "سبحان الله سبحان الله سبحان الله"
+     },
+     {
+      "name": "subhan-x4",
+      "text": "سبحان الله سبحان الله سبحان الله سبحان الله"
+     },
+     {
+      "name": "bukhari-x1",
+      "text": "سبحان الله وبحمده سبحان الله العظيم"
+     },
+     {
+      "name": "bukhari-x2",
+      "text": "سبحان الله وبحمده سبحان الله العظيم سبحان الله وبحمده سبحان الله العظيم"
+     },
+     {
+      "name": "istighfar-negative-x1",
+      "text": "استغفر الله"
+     },
+     {
+      "name": "istighfar-negative-x2",
+      "text": "استغفر الله استغفر الله"
+     }
+    ],
+    "loops": [
+     {
+      "name": "subhan",
+      "phrase": "سبحان الله",
+      "minRepetitions": 1,
+      "maxRepetitions": 5
+     },
+     {
+      "name": "bukhari",
+      "phrase": "سبحان الله وبحمده سبحان الله العظيم",
+      "minRepetitions": 1,
+      "maxRepetitions": 2
+     }
+    ]
+   },
+   {
+    "segment": 3,
+    "exact": [
+     {
+      "name": "subhan-x1",
+      "text": "سبحان الله"
+     },
+     {
+      "name": "subhan-x2",
+      "text": "سبحان الله سبحان الله"
+     },
+     {
+      "name": "subhan-x3",
+      "text": "سبحان الله سبحان الله سبحان الله"
+     },
+     {
+      "name": "subhan-x4",
+      "text": "سبحان الله سبحان الله سبحان الله سبحان الله"
+     },
+     {
+      "name": "bukhari-x1",
+      "text": "سبحان الله وبحمده سبحان الله العظيم"
+     },
+     {
+      "name": "bukhari-x2",
+      "text": "سبحان الله وبحمده سبحان الله العظيم سبحان الله وبحمده سبحان الله العظيم"
+     },
+     {
+      "name": "istighfar-negative-x1",
+      "text": "استغفر الله"
+     },
+     {
+      "name": "istighfar-negative-x2",
+      "text": "استغفر الله استغفر الله"
+     }
+    ],
+    "loops": [
+     {
+      "name": "subhan",
+      "phrase": "سبحان الله",
+      "minRepetitions": 1,
+      "maxRepetitions": 5
+     },
+     {
+      "name": "bukhari",
+      "phrase": "سبحان الله وبحمده سبحان الله العظيم",
+      "minRepetitions": 1,
+      "maxRepetitions": 2
+     }
+    ]
+   },
+   {
+    "segment": 4,
+    "exact": [
+     {
+      "name": "subhan-x1",
+      "text": "سبحان الله"
+     },
+     {
+      "name": "subhan-x2",
+      "text": "سبحان الله سبحان الله"
+     },
+     {
+      "name": "subhan-x3",
+      "text": "سبحان الله سبحان الله سبحان الله"
+     },
+     {
+      "name": "subhan-x4",
+      "text": "سبحان الله سبحان الله سبحان الله سبحان الله"
+     },
+     {
+      "name": "bukhari-x1",
+      "text": "سبحان الله وبحمده سبحان الله العظيم"
+     },
+     {
+      "name": "bukhari-x2",
+      "text": "سبحان الله وبحمده سبحان الله العظيم سبحان الله وبحمده سبحان الله العظيم"
+     },
+     {
+      "name": "istighfar-negative-x1",
+      "text": "استغفر الله"
+     },
+     {
+      "name": "istighfar-negative-x2",
+      "text": "استغفر الله استغفر الله"
+     }
+    ],
+    "loops": [
+     {
+      "name": "subhan",
+      "phrase": "سبحان الله",
+      "minRepetitions": 1,
+      "maxRepetitions": 5
+     },
+     {
+      "name": "bukhari",
+      "phrase": "سبحان الله وبحمده سبحان الله العظيم",
+      "minRepetitions": 1,
+      "maxRepetitions": 2
+     }
+    ]
+   },
+   {
+    "segment": 5,
+    "exact": [
+     {
+      "name": "subhan-x1",
+      "text": "سبحان الله"
+     },
+     {
+      "name": "subhan-x2",
+      "text": "سبحان الله سبحان الله"
+     },
+     {
+      "name": "subhan-x3",
+      "text": "سبحان الله سبحان الله سبحان الله"
+     },
+     {
+      "name": "subhan-x4",
+      "text": "سبحان الله سبحان الله سبحان الله سبحان الله"
+     },
+     {
+      "name": "bukhari-x1",
+      "text": "سبحان الله وبحمده سبحان الله العظيم"
+     },
+     {
+      "name": "bukhari-x2",
+      "text": "سبحان الله وبحمده سبحان الله العظيم سبحان الله وبحمده سبحان الله العظيم"
+     },
+     {
+      "name": "istighfar-negative-x1",
+      "text": "استغفر الله"
+     },
+     {
+      "name": "istighfar-negative-x2",
+      "text": "استغفر الله استغفر الله"
+     }
+    ],
+    "loops": [
+     {
+      "name": "subhan",
+      "phrase": "سبحان الله",
+      "minRepetitions": 1,
+      "maxRepetitions": 5
+     },
+     {
+      "name": "bukhari",
+      "phrase": "سبحان الله وبحمده سبحان الله العظيم",
+      "minRepetitions": 1,
+      "maxRepetitions": 2
+     }
+    ]
+   },
+   {
+    "segment": 6,
+    "exact": [
+     {
+      "name": "subhan-x1",
+      "text": "سبحان الله"
+     },
+     {
+      "name": "subhan-x2",
+      "text": "سبحان الله سبحان الله"
+     },
+     {
+      "name": "subhan-x3",
+      "text": "سبحان الله سبحان الله سبحان الله"
+     },
+     {
+      "name": "subhan-x4",
+      "text": "سبحان الله سبحان الله سبحان الله سبحان الله"
+     },
+     {
+      "name": "bukhari-x1",
+      "text": "سبحان الله وبحمده سبحان الله العظيم"
+     },
+     {
+      "name": "bukhari-x2",
+      "text": "سبحان الله وبحمده سبحان الله العظيم سبحان الله وبحمده سبحان الله العظيم"
+     },
+     {
+      "name": "istighfar-negative-x1",
+      "text": "استغفر الله"
+     },
+     {
+      "name": "istighfar-negative-x2",
+      "text": "استغفر الله استغفر الله"
+     }
+    ],
+    "loops": [
+     {
+      "name": "subhan",
+      "phrase": "سبحان الله",
+      "minRepetitions": 1,
+      "maxRepetitions": 5
+     },
+     {
+      "name": "bukhari",
+      "phrase": "سبحان الله وبحمده سبحان الله العظيم",
+      "minRepetitions": 1,
+      "maxRepetitions": 2
+     }
+    ]
+   }
+  ],
+  "01-43-41Z": [
+   {
+    "segment": 4,
+    "loops": [
+     {
+      "name": "arshi",
+      "phrase": "حسبي الله لا إله إلا هو عليه توكلت وهو رب العرش العظيم",
+      "minRepetitions": 1,
+      "maxRepetitions": 4
+     },
+     {
+      "name": "hasbunallah",
+      "phrase": "حسبنا الله ونعم الوكيل",
+      "minRepetitions": 1,
+      "maxRepetitions": 4
+     },
+     {
+      "name": "nasir",
+      "phrase": "حسبي الله ونعم الوكيل نعم المولى ونعم النصير",
+      "minRepetitions": 1,
+      "maxRepetitions": 4
+     }
+    ]
+   },
+   {
+    "segment": 5,
+    "loops": [
+     {
+      "name": "arshi",
+      "phrase": "حسبي الله لا إله إلا هو عليه توكلت وهو رب العرش العظيم",
+      "minRepetitions": 1,
+      "maxRepetitions": 4
+     },
+     {
+      "name": "nasir",
+      "phrase": "حسبي الله ونعم الوكيل نعم المولى ونعم النصير",
+      "minRepetitions": 1,
+      "maxRepetitions": 4
+     }
+    ]
+   },
+   {
+    "segment": 6,
+    "loops": [
+     {
+      "name": "nasir",
+      "phrase": "حسبي الله ونعم الوكيل نعم المولى ونعم النصير",
+      "minRepetitions": 1,
+      "maxRepetitions": 4
+     },
+     {
+      "name": "hasbunallah",
+      "phrase": "حسبنا الله ونعم الوكيل",
+      "minRepetitions": 1,
+      "maxRepetitions": 4
+     }
+    ]
+   }
+  ]
+ }
+}

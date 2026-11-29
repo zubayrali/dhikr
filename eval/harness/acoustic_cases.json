@@ -1,0 +1,1137 @@
+{
+  "modelsDir": "eval/nawah-coreml/build/compiled",
+  "cases": [
+    {
+      "name": "22-59-seg1",
+      "wav": "~/Library/Application Support/Dhikr/eval-set/session-2026-11-28T22-59-08Z.wav",
+      "start": 15872,
+      "end": 207360,
+      "loops": [
+        {
+          "name": "custom-full",
+          "phrase": "استغفر الله العظيم ان الله غفور رحيم",
+          "maxWraps": 4
+        },
+        {
+          "name": "false-discovery",
+          "phrase": "غفور استغفر الله العظيم الا الله",
+          "maxWraps": 4
+        },
+        {
+          "name": "negative-subhan",
+          "phrase": "سبحان الله",
+          "maxWraps": 4
+        }
+      ],
+      "texts": [
+        {
+          "name": "custom-full-x1",
+          "text": "استغفر الله العظيم ان الله غفور رحيم"
+        },
+        {
+          "name": "custom-full-x2",
+          "text": "استغفر الله العظيم ان الله غفور رحيم استغفر الله العظيم ان الله غفور رحيم"
+        },
+        {
+          "name": "custom-full-x3",
+          "text": "استغفر الله العظيم ان الله غفور رحيم استغفر الله العظيم ان الله غفور رحيم استغفر الله العظيم ان الله غفور رحيم"
+        },
+        {
+          "name": "false-discovery-x1",
+          "text": "غفور استغفر الله العظيم الا الله"
+        },
+        {
+          "name": "false-discovery-x2",
+          "text": "غفور استغفر الله العظيم الا الله غفور استغفر الله العظيم الا الله"
+        },
+        {
+          "name": "false-discovery-x3",
+          "text": "غفور استغفر الله العظيم الا الله غفور استغفر الله العظيم الا الله غفور استغفر الله العظيم الا الله"
+        },
+        {
+          "name": "negative-subhan-x1",
+          "text": "سبحان الله"
+        },
+        {
+          "name": "negative-subhan-x2",
+          "text": "سبحان الله سبحان الله"
+        },
+        {
+          "name": "negative-subhan-x3",
+          "text": "سبحان الله سبحان الله سبحان الله"
+        }
+      ]
+    },
+    {
+      "name": "22-59-seg2",
+      "wav": "~/Library/Application Support/Dhikr/eval-set/session-2026-11-28T22-59-08Z.wav",
+      "start": 207360,
+      "end": 315392,
+      "loops": [
+        {
+          "name": "custom-full",
+          "phrase": "استغفر الله العظيم ان الله غفور رحيم",
+          "maxWraps": 4
+        },
+        {
+          "name": "false-discovery",
+          "phrase": "غفور استغفر الله العظيم الا الله",
+          "maxWraps": 4
+        },
+        {
+          "name": "negative-subhan",
+          "phrase": "سبحان الله",
+          "maxWraps": 4
+        }
+      ],
+      "texts": [
+        {
+          "name": "custom-full-x1",
+          "text": "استغفر الله العظيم ان الله غفور رحيم"
+        },
+        {
+          "name": "custom-full-x2",
+          "text": "استغفر الله العظيم ان الله غفور رحيم استغفر الله العظيم ان الله غفور رحيم"
+        },
+        {
+          "name": "custom-full-x3",
+          "text": "استغفر الله العظيم ان الله غفور رحيم استغفر الله العظيم ان الله غفور رحيم استغفر الله العظيم ان الله غفور رحيم"
+        },
+        {
+          "name": "false-discovery-x1",
+          "text": "غفور استغفر الله العظيم الا الله"
+        },
+        {
+          "name": "false-discovery-x2",
+          "text": "غفور استغفر الله العظيم الا الله غفور استغفر الله العظيم الا الله"
+        },
+        {
+          "name": "false-discovery-x3",
+          "text": "غفور استغفر الله العظيم الا الله غفور استغفر الله العظيم الا الله غفور استغفر الله العظيم الا الله"
+        },
+        {
+          "name": "negative-subhan-x1",
+          "text": "سبحان الله"
+        },
+        {
+          "name": "negative-subhan-x2",
+          "text": "سبحان الله سبحان الله"
+        },
+        {
+          "name": "negative-subhan-x3",
+          "text": "سبحان الله سبحان الله سبحان الله"
+        }
+      ]
+    },
+    {
+      "name": "22-59-seg3",
+      "wav": "~/Library/Application Support/Dhikr/eval-set/session-2026-11-28T22-59-08Z.wav",
+      "start": 328192,
+      "end": 539648,
+      "loops": [
+        {
+          "name": "custom-full",
+          "phrase": "استغفر الله العظيم ان الله غفور رحيم",
+          "maxWraps": 4
+        },
+        {
+          "name": "false-discovery",
+          "phrase": "غفور استغفر الله العظيم الا الله",
+          "maxWraps": 4
+        },
+        {
+          "name": "negative-subhan",
+          "phrase": "سبحان الله",
+          "maxWraps": 4
+        }
+      ],
+      "texts": [
+        {
+          "name": "custom-full-x1",
+          "text": "استغفر الله العظيم ان الله غفور رحيم"
+        },
+        {
+          "name": "custom-full-x2",
+          "text": "استغفر الله العظيم ان الله غفور رحيم استغفر الله العظيم ان الله غفور رحيم"
+        },
+        {
+          "name": "custom-full-x3",
+          "text": "استغفر الله العظيم ان الله غفور رحيم استغفر الله العظيم ان الله غفور رحيم استغفر الله العظيم ان الله غفور رحيم"
+        },
+        {
+          "name": "false-discovery-x1",
+          "text": "غفور استغفر الله العظيم الا الله"
+        },
+        {
+          "name": "false-discovery-x2",
+          "text": "غفور استغفر الله العظيم الا الله غفور استغفر الله العظيم الا الله"
+        },
+        {
+          "name": "false-discovery-x3",
+          "text": "غفور استغفر الله العظيم الا الله غفور استغفر الله العظيم الا الله غفور استغفر الله العظيم الا الله"
+        },
+        {
+          "name": "negative-subhan-x1",
+          "text": "سبحان الله"
+        },
+        {
+          "name": "negative-subhan-x2",
+          "text": "سبحان الله سبحان الله"
+        },
+        {
+          "name": "negative-subhan-x3",
+          "text": "سبحان الله سبحان الله سبحان الله"
+        }
+      ]
+    },
+    {
+      "name": "22-59-seg4",
+      "wav": "~/Library/Application Support/Dhikr/eval-set/session-2026-11-28T22-59-08Z.wav",
+      "start": 539648,
+      "end": 744448,
+      "loops": [
+        {
+          "name": "custom-full",
+          "phrase": "استغفر الله العظيم ان الله غفور رحيم",
+          "maxWraps": 4
+        },
+        {
+          "name": "false-discovery",
+          "phrase": "غفور استغفر الله العظيم الا الله",
+          "maxWraps": 4
+        },
+        {
+          "name": "negative-subhan",
+          "phrase": "سبحان الله",
+          "maxWraps": 4
+        }
+      ],
+      "texts": [
+        {
+          "name": "custom-full-x1",
+          "text": "استغفر الله العظيم ان الله غفور رحيم"
+        },
+        {
+          "name": "custom-full-x2",
+          "text": "استغفر الله العظيم ان الله غفور رحيم استغفر الله العظيم ان الله غفور رحيم"
+        },
+        {
+          "name": "custom-full-x3",
+          "text": "استغفر الله العظيم ان الله غفور رحيم استغفر الله العظيم ان الله غفور رحيم استغفر الله العظيم ان الله غفور رحيم"
+        },
+        {
+          "name": "false-discovery-x1",
+          "text": "غفور استغفر الله العظيم الا الله"
+        },
+        {
+          "name": "false-discovery-x2",
+          "text": "غفور استغفر الله العظيم الا الله غفور استغفر الله العظيم الا الله"
+        },
+        {
+          "name": "false-discovery-x3",
+          "text": "غفور استغفر الله العظيم الا الله غفور استغفر الله العظيم الا الله غفور استغفر الله العظيم الا الله"
+        },
+        {
+          "name": "negative-subhan-x1",
+          "text": "سبحان الله"
+        },
+        {
+          "name": "negative-subhan-x2",
+          "text": "سبحان الله سبحان الله"
+        },
+        {
+          "name": "negative-subhan-x3",
+          "text": "سبحان الله سبحان الله سبحان الله"
+        }
+      ]
+    },
+    {
+      "name": "22-59-seg5",
+      "wav": "~/Library/Application Support/Dhikr/eval-set/session-2026-11-28T22-59-08Z.wav",
+      "start": 763392,
+      "end": 955392,
+      "loops": [
+        {
+          "name": "custom-full",
+          "phrase": "استغفر الله العظيم ان الله غفور رحيم",
+          "maxWraps": 4
+        },
+        {
+          "name": "false-discovery",
+          "phrase": "غفور استغفر الله العظيم الا الله",
+          "maxWraps": 4
+        },
+        {
+          "name": "negative-subhan",
+          "phrase": "سبحان الله",
+          "maxWraps": 4
+        }
+      ],
+      "texts": [
+        {
+          "name": "custom-full-x1",
+          "text": "استغفر الله العظيم ان الله غفور رحيم"
+        },
+        {
+          "name": "custom-full-x2",
+          "text": "استغفر الله العظيم ان الله غفور رحيم استغفر الله العظيم ان الله غفور رحيم"
+        },
+        {
+          "name": "custom-full-x3",
+          "text": "استغفر الله العظيم ان الله غفور رحيم استغفر الله العظيم ان الله غفور رحيم استغفر الله العظيم ان الله غفور رحيم"
+        },
+        {
+          "name": "false-discovery-x1",
+          "text": "غفور استغفر الله العظيم الا الله"
+        },
+        {
+          "name": "false-discovery-x2",
+          "text": "غفور استغفر الله العظيم الا الله غفور استغفر الله العظيم الا الله"
+        },
+        {
+          "name": "false-discovery-x3",
+          "text": "غفور استغفر الله العظيم الا الله غفور استغفر الله العظيم الا الله غفور استغفر الله العظيم الا الله"
+        },
+        {
+          "name": "negative-subhan-x1",
+          "text": "سبحان الله"
+        },
+        {
+          "name": "negative-subhan-x2",
+          "text": "سبحان الله سبحان الله"
+        },
+        {
+          "name": "negative-subhan-x3",
+          "text": "سبحان الله سبحان الله سبحان الله"
+        }
+      ]
+    },
+    {
+      "name": "22-53-seg1",
+      "wav": "~/Library/Application Support/Dhikr/eval-set/session-2026-11-28T22-53-36Z.wav",
+      "start": 13824,
+      "end": 197632,
+      "loops": [
+        {
+          "name": "nasir-full",
+          "phrase": "حسبي الله ونعم الوكيل نعم المولى ونعم النصير",
+          "maxWraps": 4
+        },
+        {
+          "name": "rotated-miner",
+          "phrase": "نعم المولي ونعم النسير حسبي الله ونعم الوكيل",
+          "maxWraps": 4
+        },
+        {
+          "name": "hasbunallah",
+          "phrase": "حسبنا الله ونعم الوكيل",
+          "maxWraps": 4
+        },
+        {
+          "name": "hasbi-prefix",
+          "phrase": "حسبي الله ونعم الوكيل",
+          "maxWraps": 4
+        }
+      ],
+      "texts": [
+        {
+          "name": "nasir-full-x1",
+          "text": "حسبي الله ونعم الوكيل نعم المولى ونعم النصير"
+        },
+        {
+          "name": "nasir-full-x2",
+          "text": "حسبي الله ونعم الوكيل نعم المولى ونعم النصير حسبي الله ونعم الوكيل نعم المولى ونعم النصير"
+        },
+        {
+          "name": "nasir-full-x3",
+          "text": "حسبي الله ونعم الوكيل نعم المولى ونعم النصير حسبي الله ونعم الوكيل نعم المولى ونعم النصير حسبي الله ونعم الوكيل نعم المولى ونعم النصير"
+        },
+        {
+          "name": "rotated-miner-x1",
+          "text": "نعم المولي ونعم النسير حسبي الله ونعم الوكيل"
+        },
+        {
+          "name": "rotated-miner-x2",
+          "text": "نعم المولي ونعم النسير حسبي الله ونعم الوكيل نعم المولي ونعم النسير حسبي الله ونعم الوكيل"
+        },
+        {
+          "name": "rotated-miner-x3",
+          "text": "نعم المولي ونعم النسير حسبي الله ونعم الوكيل نعم المولي ونعم النسير حسبي الله ونعم الوكيل نعم المولي ونعم النسير حسبي الله ونعم الوكيل"
+        },
+        {
+          "name": "hasbunallah-x1",
+          "text": "حسبنا الله ونعم الوكيل"
+        },
+        {
+          "name": "hasbunallah-x2",
+          "text": "حسبنا الله ونعم الوكيل حسبنا الله ونعم الوكيل"
+        },
+        {
+          "name": "hasbunallah-x3",
+          "text": "حسبنا الله ونعم الوكيل حسبنا الله ونعم الوكيل حسبنا الله ونعم الوكيل"
+        },
+        {
+          "name": "hasbi-prefix-x1",
+          "text": "حسبي الله ونعم الوكيل"
+        },
+        {
+          "name": "hasbi-prefix-x2",
+          "text": "حسبي الله ونعم الوكيل حسبي الله ونعم الوكيل"
+        },
+        {
+          "name": "hasbi-prefix-x3",
+          "text": "حسبي الله ونعم الوكيل حسبي الله ونعم الوكيل حسبي الله ونعم الوكيل"
+        }
+      ]
+    },
+    {
+      "name": "22-53-seg2",
+      "wav": "~/Library/Application Support/Dhikr/eval-set/session-2026-11-28T22-53-36Z.wav",
+      "start": 197632,
+      "end": 407552,
+      "loops": [
+        {
+          "name": "nasir-full",
+          "phrase": "حسبي الله ونعم الوكيل نعم المولى ونعم النصير",
+          "maxWraps": 4
+        },
+        {
+          "name": "rotated-miner",
+          "phrase": "نعم المولي ونعم النسير حسبي الله ونعم الوكيل",
+          "maxWraps": 4
+        },
+        {
+          "name": "hasbunallah",
+          "phrase": "حسبنا الله ونعم الوكيل",
+          "maxWraps": 4
+        },
+        {
+          "name": "hasbi-prefix",
+          "phrase": "حسبي الله ونعم الوكيل",
+          "maxWraps": 4
+        }
+      ],
+      "texts": [
+        {
+          "name": "nasir-full-x1",
+          "text": "حسبي الله ونعم الوكيل نعم المولى ونعم النصير"
+        },
+        {
+          "name": "nasir-full-x2",
+          "text": "حسبي الله ونعم الوكيل نعم المولى ونعم النصير حسبي الله ونعم الوكيل نعم المولى ونعم النصير"
+        },
+        {
+          "name": "nasir-full-x3",
+          "text": "حسبي الله ونعم الوكيل نعم المولى ونعم النصير حسبي الله ونعم الوكيل نعم المولى ونعم النصير حسبي الله ونعم الوكيل نعم المولى ونعم النصير"
+        },
+        {
+          "name": "rotated-miner-x1",
+          "text": "نعم المولي ونعم النسير حسبي الله ونعم الوكيل"
+        },
+        {
+          "name": "rotated-miner-x2",
+          "text": "نعم المولي ونعم النسير حسبي الله ونعم الوكيل نعم المولي ونعم النسير حسبي الله ونعم الوكيل"
+        },
+        {
+          "name": "rotated-miner-x3",
+          "text": "نعم المولي ونعم النسير حسبي الله ونعم الوكيل نعم المولي ونعم النسير حسبي الله ونعم الوكيل نعم المولي ونعم النسير حسبي الله ونعم الوكيل"
+        },
+        {
+          "name": "hasbunallah-x1",
+          "text": "حسبنا الله ونعم الوكيل"
+        },
+        {
+          "name": "hasbunallah-x2",
+          "text": "حسبنا الله ونعم الوكيل حسبنا الله ونعم الوكيل"
+        },
+        {
+          "name": "hasbunallah-x3",
+          "text": "حسبنا الله ونعم الوكيل حسبنا الله ونعم الوكيل حسبنا الله ونعم الوكيل"
+        },
+        {
+          "name": "hasbi-prefix-x1",
+          "text": "حسبي الله ونعم الوكيل"
+        },
+        {
+          "name": "hasbi-prefix-x2",
+          "text": "حسبي الله ونعم الوكيل حسبي الله ونعم الوكيل"
+        },
+        {
+          "name": "hasbi-prefix-x3",
+          "text": "حسبي الله ونعم الوكيل حسبي الله ونعم الوكيل حسبي الله ونعم الوكيل"
+        }
+      ]
+    },
+    {
+      "name": "22-25-seg1",
+      "wav": "~/Library/Application Support/Dhikr/eval-set/session-2026-11-28T22-25-42Z.wav",
+      "start": 14848,
+      "end": 200192,
+      "loops": [
+        {
+          "name": "arshi-canonical",
+          "phrase": "حسبي الله لا إله إلا هو عليه توكلت وهو رب العرش العظيم",
+          "maxWraps": 4
+        },
+        {
+          "name": "false-discovery",
+          "phrase": "رزقي الله لا اله الا هو عليك وكده وهو رب",
+          "maxWraps": 4
+        },
+        {
+          "name": "negative-subhan",
+          "phrase": "سبحان الله",
+          "maxWraps": 4
+        }
+      ],
+      "texts": [
+        {
+          "name": "arshi-canonical-x1",
+          "text": "حسبي الله لا إله إلا هو عليه توكلت وهو رب العرش العظيم"
+        },
+        {
+          "name": "arshi-canonical-x2",
+          "text": "حسبي الله لا إله إلا هو عليه توكلت وهو رب العرش العظيم حسبي الله لا إله إلا هو عليه توكلت وهو رب العرش العظيم"
+        },
+        {
+          "name": "arshi-canonical-x3",
+          "text": "حسبي الله لا إله إلا هو عليه توكلت وهو رب العرش العظيم حسبي الله لا إله إلا هو عليه توكلت وهو رب العرش العظيم حسبي الله لا إله إلا هو عليه توكلت وهو رب العرش العظيم"
+        },
+        {
+          "name": "false-discovery-x1",
+          "text": "رزقي الله لا اله الا هو عليك وكده وهو رب"
+        },
+        {
+          "name": "false-discovery-x2",
+          "text": "رزقي الله لا اله الا هو عليك وكده وهو رب رزقي الله لا اله الا هو عليك وكده وهو رب"
+        },
+        {
+          "name": "false-discovery-x3",
+          "text": "رزقي الله لا اله الا هو عليك وكده وهو رب رزقي الله لا اله الا هو عليك وكده وهو رب رزقي الله لا اله الا هو عليك وكده وهو رب"
+        },
+        {
+          "name": "negative-subhan-x1",
+          "text": "سبحان الله"
+        },
+        {
+          "name": "negative-subhan-x2",
+          "text": "سبحان الله سبحان الله"
+        },
+        {
+          "name": "negative-subhan-x3",
+          "text": "سبحان الله سبحان الله سبحان الله"
+        }
+      ]
+    },
+    {
+      "name": "22-25-seg2",
+      "wav": "~/Library/Application Support/Dhikr/eval-set/session-2026-11-28T22-25-42Z.wav",
+      "start": 200192,
+      "end": 381952,
+      "loops": [
+        {
+          "name": "arshi-canonical",
+          "phrase": "حسبي الله لا إله إلا هو عليه توكلت وهو رب العرش العظيم",
+          "maxWraps": 4
+        },
+        {
+          "name": "false-discovery",
+          "phrase": "رزقي الله لا اله الا هو عليك وكده وهو رب",
+          "maxWraps": 4
+        },
+        {
+          "name": "negative-subhan",
+          "phrase": "سبحان الله",
+          "maxWraps": 4
+        }
+      ],
+      "texts": [
+        {
+          "name": "arshi-canonical-x1",
+          "text": "حسبي الله لا إله إلا هو عليه توكلت وهو رب العرش العظيم"
+        },
+        {
+          "name": "arshi-canonical-x2",
+          "text": "حسبي الله لا إله إلا هو عليه توكلت وهو رب العرش العظيم حسبي الله لا إله إلا هو عليه توكلت وهو رب العرش العظيم"
+        },
+        {
+          "name": "arshi-canonical-x3",
+          "text": "حسبي الله لا إله إلا هو عليه توكلت وهو رب العرش العظيم حسبي الله لا إله إلا هو عليه توكلت وهو رب العرش العظيم حسبي الله لا إله إلا هو عليه توكلت وهو رب العرش العظيم"
+        },
+        {
+          "name": "false-discovery-x1",
+          "text": "رزقي الله لا اله الا هو عليك وكده وهو رب"
+        },
+        {
+          "name": "false-discovery-x2",
+          "text": "رزقي الله لا اله الا هو عليك وكده وهو رب رزقي الله لا اله الا هو عليك وكده وهو رب"
+        },
+        {
+          "name": "false-discovery-x3",
+          "text": "رزقي الله لا اله الا هو عليك وكده وهو رب رزقي الله لا اله الا هو عليك وكده وهو رب رزقي الله لا اله الا هو عليك وكده وهو رب"
+        },
+        {
+          "name": "negative-subhan-x1",
+          "text": "سبحان الله"
+        },
+        {
+          "name": "negative-subhan-x2",
+          "text": "سبحان الله سبحان الله"
+        },
+        {
+          "name": "negative-subhan-x3",
+          "text": "سبحان الله سبحان الله سبحان الله"
+        }
+      ]
+    },
+    {
+      "name": "22-25-seg3",
+      "wav": "~/Library/Application Support/Dhikr/eval-set/session-2026-11-28T22-25-42Z.wav",
+      "start": 381952,
+      "end": 459776,
+      "loops": [
+        {
+          "name": "arshi-canonical",
+          "phrase": "حسبي الله لا إله إلا هو عليه توكلت وهو رب العرش العظيم",
+          "maxWraps": 4
+        },
+        {
+          "name": "false-discovery",
+          "phrase": "رزقي الله لا اله الا هو عليك وكده وهو رب",
+          "maxWraps": 4
+        },
+        {
+          "name": "negative-subhan",
+          "phrase": "سبحان الله",
+          "maxWraps": 4
+        }
+      ],
+      "texts": [
+        {
+          "name": "arshi-canonical-x1",
+          "text": "حسبي الله لا إله إلا هو عليه توكلت وهو رب العرش العظيم"
+        },
+        {
+          "name": "arshi-canonical-x2",
+          "text": "حسبي الله لا إله إلا هو عليه توكلت وهو رب العرش العظيم حسبي الله لا إله إلا هو عليه توكلت وهو رب العرش العظيم"
+        },
+        {
+          "name": "arshi-canonical-x3",
+          "text": "حسبي الله لا إله إلا هو عليه توكلت وهو رب العرش العظيم حسبي الله لا إله إلا هو عليه توكلت وهو رب العرش العظيم حسبي الله لا إله إلا هو عليه توكلت وهو رب العرش العظيم"
+        },
+        {
+          "name": "false-discovery-x1",
+          "text": "رزقي الله لا اله الا هو عليك وكده وهو رب"
+        },
+        {
+          "name": "false-discovery-x2",
+          "text": "رزقي الله لا اله الا هو عليك وكده وهو رب رزقي الله لا اله الا هو عليك وكده وهو رب"
+        },
+        {
+          "name": "false-discovery-x3",
+          "text": "رزقي الله لا اله الا هو عليك وكده وهو رب رزقي الله لا اله الا هو عليك وكده وهو رب رزقي الله لا اله الا هو عليك وكده وهو رب"
+        },
+        {
+          "name": "negative-subhan-x1",
+          "text": "سبحان الله"
+        },
+        {
+          "name": "negative-subhan-x2",
+          "text": "سبحان الله سبحان الله"
+        },
+        {
+          "name": "negative-subhan-x3",
+          "text": "سبحان الله سبحان الله سبحان الله"
+        }
+      ]
+    },
+    {
+      "name": "22-25-seg4",
+      "wav": "~/Library/Application Support/Dhikr/eval-set/session-2026-11-28T22-25-42Z.wav",
+      "start": 472064,
+      "end": 553472,
+      "loops": [
+        {
+          "name": "arshi-canonical",
+          "phrase": "حسبي الله لا إله إلا هو عليه توكلت وهو رب العرش العظيم",
+          "maxWraps": 4
+        },
+        {
+          "name": "false-discovery",
+          "phrase": "رزقي الله لا اله الا هو عليك وكده وهو رب",
+          "maxWraps": 4
+        },
+        {
+          "name": "negative-subhan",
+          "phrase": "سبحان الله",
+          "maxWraps": 4
+        }
+      ],
+      "texts": [
+        {
+          "name": "arshi-canonical-x1",
+          "text": "حسبي الله لا إله إلا هو عليه توكلت وهو رب العرش العظيم"
+        },
+        {
+          "name": "arshi-canonical-x2",
+          "text": "حسبي الله لا إله إلا هو عليه توكلت وهو رب العرش العظيم حسبي الله لا إله إلا هو عليه توكلت وهو رب العرش العظيم"
+        },
+        {
+          "name": "arshi-canonical-x3",
+          "text": "حسبي الله لا إله إلا هو عليه توكلت وهو رب العرش العظيم حسبي الله لا إله إلا هو عليه توكلت وهو رب العرش العظيم حسبي الله لا إله إلا هو عليه توكلت وهو رب العرش العظيم"
+        },
+        {
+          "name": "false-discovery-x1",
+          "text": "رزقي الله لا اله الا هو عليك وكده وهو رب"
+        },
+        {
+          "name": "false-discovery-x2",
+          "text": "رزقي الله لا اله الا هو عليك وكده وهو رب رزقي الله لا اله الا هو عليك وكده وهو رب"
+        },
+        {
+          "name": "false-discovery-x3",
+          "text": "رزقي الله لا اله الا هو عليك وكده وهو رب رزقي الله لا اله الا هو عليك وكده وهو رب رزقي الله لا اله الا هو عليك وكده وهو رب"
+        },
+        {
+          "name": "negative-subhan-x1",
+          "text": "سبحان الله"
+        },
+        {
+          "name": "negative-subhan-x2",
+          "text": "سبحان الله سبحان الله"
+        },
+        {
+          "name": "negative-subhan-x3",
+          "text": "سبحان الله سبحان الله سبحان الله"
+        }
+      ]
+    },
+    {
+      "name": "22-44-seg1",
+      "wav": "~/Library/Application Support/Dhikr/eval-set/session-2026-11-28T22-44-48Z.wav",
+      "start": 19968,
+      "end": 109568,
+      "loops": [
+        {
+          "name": "subhan",
+          "phrase": "سبحان الله",
+          "maxWraps": 5
+        },
+        {
+          "name": "bukhari",
+          "phrase": "سبحان الله وبحمده سبحان الله العظيم",
+          "maxWraps": 3
+        },
+        {
+          "name": "negative-istighfar",
+          "phrase": "أستغفر الله",
+          "maxWraps": 4
+        }
+      ],
+      "texts": [
+        {
+          "name": "subhan-x1",
+          "text": "سبحان الله"
+        },
+        {
+          "name": "subhan-x2",
+          "text": "سبحان الله سبحان الله"
+        },
+        {
+          "name": "subhan-x3",
+          "text": "سبحان الله سبحان الله سبحان الله"
+        },
+        {
+          "name": "bukhari-x1",
+          "text": "سبحان الله وبحمده سبحان الله العظيم"
+        },
+        {
+          "name": "bukhari-x2",
+          "text": "سبحان الله وبحمده سبحان الله العظيم سبحان الله وبحمده سبحان الله العظيم"
+        },
+        {
+          "name": "bukhari-x3",
+          "text": "سبحان الله وبحمده سبحان الله العظيم سبحان الله وبحمده سبحان الله العظيم سبحان الله وبحمده سبحان الله العظيم"
+        },
+        {
+          "name": "negative-istighfar-x1",
+          "text": "أستغفر الله"
+        },
+        {
+          "name": "negative-istighfar-x2",
+          "text": "أستغفر الله أستغفر الله"
+        },
+        {
+          "name": "negative-istighfar-x3",
+          "text": "أستغفر الله أستغفر الله أستغفر الله"
+        }
+      ]
+    },
+    {
+      "name": "22-44-seg2",
+      "wav": "~/Library/Application Support/Dhikr/eval-set/session-2026-11-28T22-44-48Z.wav",
+      "start": 366592,
+      "end": 399360,
+      "loops": [
+        {
+          "name": "subhan",
+          "phrase": "سبحان الله",
+          "maxWraps": 5
+        },
+        {
+          "name": "bukhari",
+          "phrase": "سبحان الله وبحمده سبحان الله العظيم",
+          "maxWraps": 3
+        },
+        {
+          "name": "negative-istighfar",
+          "phrase": "أستغفر الله",
+          "maxWraps": 4
+        }
+      ],
+      "texts": [
+        {
+          "name": "subhan-x1",
+          "text": "سبحان الله"
+        },
+        {
+          "name": "subhan-x2",
+          "text": "سبحان الله سبحان الله"
+        },
+        {
+          "name": "subhan-x3",
+          "text": "سبحان الله سبحان الله سبحان الله"
+        },
+        {
+          "name": "bukhari-x1",
+          "text": "سبحان الله وبحمده سبحان الله العظيم"
+        },
+        {
+          "name": "bukhari-x2",
+          "text": "سبحان الله وبحمده سبحان الله العظيم سبحان الله وبحمده سبحان الله العظيم"
+        },
+        {
+          "name": "bukhari-x3",
+          "text": "سبحان الله وبحمده سبحان الله العظيم سبحان الله وبحمده سبحان الله العظيم سبحان الله وبحمده سبحان الله العظيم"
+        },
+        {
+          "name": "negative-istighfar-x1",
+          "text": "أستغفر الله"
+        },
+        {
+          "name": "negative-istighfar-x2",
+          "text": "أستغفر الله أستغفر الله"
+        },
+        {
+          "name": "negative-istighfar-x3",
+          "text": "أستغفر الله أستغفر الله أستغفر الله"
+        }
+      ]
+    },
+    {
+      "name": "22-44-seg3",
+      "wav": "~/Library/Application Support/Dhikr/eval-set/session-2026-11-28T22-44-48Z.wav",
+      "start": 526848,
+      "end": 562688,
+      "loops": [
+        {
+          "name": "subhan",
+          "phrase": "سبحان الله",
+          "maxWraps": 5
+        },
+        {
+          "name": "bukhari",
+          "phrase": "سبحان الله وبحمده سبحان الله العظيم",
+          "maxWraps": 3
+        },
+        {
+          "name": "negative-istighfar",
+          "phrase": "أستغفر الله",
+          "maxWraps": 4
+        }
+      ],
+      "texts": [
+        {
+          "name": "subhan-x1",
+          "text": "سبحان الله"
+        },
+        {
+          "name": "subhan-x2",
+          "text": "سبحان الله سبحان الله"
+        },
+        {
+          "name": "subhan-x3",
+          "text": "سبحان الله سبحان الله سبحان الله"
+        },
+        {
+          "name": "bukhari-x1",
+          "text": "سبحان الله وبحمده سبحان الله العظيم"
+        },
+        {
+          "name": "bukhari-x2",
+          "text": "سبحان الله وبحمده سبحان الله العظيم سبحان الله وبحمده سبحان الله العظيم"
+        },
+        {
+          "name": "bukhari-x3",
+          "text": "سبحان الله وبحمده سبحان الله العظيم سبحان الله وبحمده سبحان الله العظيم سبحان الله وبحمده سبحان الله العظيم"
+        },
+        {
+          "name": "negative-istighfar-x1",
+          "text": "أستغفر الله"
+        },
+        {
+          "name": "negative-istighfar-x2",
+          "text": "أستغفر الله أستغفر الله"
+        },
+        {
+          "name": "negative-istighfar-x3",
+          "text": "أستغفر الله أستغفر الله أستغفر الله"
+        }
+      ]
+    },
+    {
+      "name": "22-44-seg4",
+      "wav": "~/Library/Application Support/Dhikr/eval-set/session-2026-11-28T22-44-48Z.wav",
+      "start": 667648,
+      "end": 717824,
+      "loops": [
+        {
+          "name": "subhan",
+          "phrase": "سبحان الله",
+          "maxWraps": 5
+        },
+        {
+          "name": "bukhari",
+          "phrase": "سبحان الله وبحمده سبحان الله العظيم",
+          "maxWraps": 3
+        },
+        {
+          "name": "negative-istighfar",
+          "phrase": "أستغفر الله",
+          "maxWraps": 4
+        }
+      ],
+      "texts": [
+        {
+          "name": "subhan-x1",
+          "text": "سبحان الله"
+        },
+        {
+          "name": "subhan-x2",
+          "text": "سبحان الله سبحان الله"
+        },
+        {
+          "name": "subhan-x3",
+          "text": "سبحان الله سبحان الله سبحان الله"
+        },
+        {
+          "name": "bukhari-x1",
+          "text": "سبحان الله وبحمده سبحان الله العظيم"
+        },
+        {
+          "name": "bukhari-x2",
+          "text": "سبحان الله وبحمده سبحان الله العظيم سبحان الله وبحمده سبحان الله العظيم"
+        },
+        {
+          "name": "bukhari-x3",
+          "text": "سبحان الله وبحمده سبحان الله العظيم سبحان الله وبحمده سبحان الله العظيم سبحان الله وبحمده سبحان الله العظيم"
+        },
+        {
+          "name": "negative-istighfar-x1",
+          "text": "أستغفر الله"
+        },
+        {
+          "name": "negative-istighfar-x2",
+          "text": "أستغفر الله أستغفر الله"
+        },
+        {
+          "name": "negative-istighfar-x3",
+          "text": "أستغفر الله أستغفر الله أستغفر الله"
+        }
+      ]
+    },
+    {
+      "name": "22-44-seg5",
+      "wav": "~/Library/Application Support/Dhikr/eval-set/session-2026-11-28T22-44-48Z.wav",
+      "start": 818688,
+      "end": 862208,
+      "loops": [
+        {
+          "name": "subhan",
+          "phrase": "سبحان الله",
+          "maxWraps": 5
+        },
+        {
+          "name": "bukhari",
+          "phrase": "سبحان الله وبحمده سبحان الله العظيم",
+          "maxWraps": 3
+        },
+        {
+          "name": "negative-istighfar",
+          "phrase": "أستغفر الله",
+          "maxWraps": 4
+        }
+      ],
+      "texts": [
+        {
+          "name": "subhan-x1",
+          "text": "سبحان الله"
+        },
+        {
+          "name": "subhan-x2",
+          "text": "سبحان الله سبحان الله"
+        },
+        {
+          "name": "subhan-x3",
+          "text": "سبحان الله سبحان الله سبحان الله"
+        },
+        {
+          "name": "bukhari-x1",
+          "text": "سبحان الله وبحمده سبحان الله العظيم"
+        },
+        {
+          "name": "bukhari-x2",
+          "text": "سبحان الله وبحمده سبحان الله العظيم سبحان الله وبحمده سبحان الله العظيم"
+        },
+        {
+          "name": "bukhari-x3",
+          "text": "سبحان الله وبحمده سبحان الله العظيم سبحان الله وبحمده سبحان الله العظيم سبحان الله وبحمده سبحان الله العظيم"
+        },
+        {
+          "name": "negative-istighfar-x1",
+          "text": "أستغفر الله"
+        },
+        {
+          "name": "negative-istighfar-x2",
+          "text": "أستغفر الله أستغفر الله"
+        },
+        {
+          "name": "negative-istighfar-x3",
+          "text": "أستغفر الله أستغفر الله أستغفر الله"
+        }
+      ]
+    },
+    {
+      "name": "22-44-seg6",
+      "wav": "~/Library/Application Support/Dhikr/eval-set/session-2026-11-28T22-44-48Z.wav",
+      "start": 916992,
+      "end": 1023488,
+      "loops": [
+        {
+          "name": "subhan",
+          "phrase": "سبحان الله",
+          "maxWraps": 5
+        },
+        {
+          "name": "bukhari",
+          "phrase": "سبحان الله وبحمده سبحان الله العظيم",
+          "maxWraps": 3
+        },
+        {
+          "name": "negative-istighfar",
+          "phrase": "أستغفر الله",
+          "maxWraps": 4
+        }
+      ],
+      "texts": [
+        {
+          "name": "subhan-x1",
+          "text": "سبحان الله"
+        },
+        {
+          "name": "subhan-x2",
+          "text": "سبحان الله سبحان الله"
+        },
+        {
+          "name": "subhan-x3",
+          "text": "سبحان الله سبحان الله سبحان الله"
+        },
+        {
+          "name": "bukhari-x1",
+          "text": "سبحان الله وبحمده سبحان الله العظيم"
+        },
+        {
+          "name": "bukhari-x2",
+          "text": "سبحان الله وبحمده سبحان الله العظيم سبحان الله وبحمده سبحان الله العظيم"
+        },
+        {
+          "name": "bukhari-x3",
+          "text": "سبحان الله وبحمده سبحان الله العظيم سبحان الله وبحمده سبحان الله العظيم سبحان الله وبحمده سبحان الله العظيم"
+        },
+        {
+          "name": "negative-istighfar-x1",
+          "text": "أستغفر الله"
+        },
+        {
+          "name": "negative-istighfar-x2",
+          "text": "أستغفر الله أستغفر الله"
+        },
+        {
+          "name": "negative-istighfar-x3",
+          "text": "أستغفر الله أستغفر الله أستغفر الله"
+        }
+      ]
+    },
+    {
+      "name": "22-44-seg7",
+      "wav": "~/Library/Application Support/Dhikr/eval-set/session-2026-11-28T22-44-48Z.wav",
+      "start": 1153024,
+      "end": 1206272,
+      "loops": [
+        {
+          "name": "subhan",
+          "phrase": "سبحان الله",
+          "maxWraps": 5
+        },
+        {
+          "name": "bukhari",
+          "phrase": "سبحان الله وبحمده سبحان الله العظيم",
+          "maxWraps": 3
+        },
+        {
+          "name": "negative-istighfar",
+          "phrase": "أستغفر الله",
+          "maxWraps": 4
+        }
+      ],
+      "texts": [
+        {
+          "name": "subhan-x1",
+          "text": "سبحان الله"
+        },
+        {
+          "name": "subhan-x2",
+          "text": "سبحان الله سبحان الله"
+        },
+        {
+          "name": "subhan-x3",
+          "text": "سبحان الله سبحان الله سبحان الله"
+        },
+        {
+          "name": "bukhari-x1",
+          "text": "سبحان الله وبحمده سبحان الله العظيم"
+        },
+        {
+          "name": "bukhari-x2",
+          "text": "سبحان الله وبحمده سبحان الله العظيم سبحان الله وبحمده سبحان الله العظيم"
+        },
+        {
+          "name": "bukhari-x3",
+          "text": "سبحان الله وبحمده سبحان الله العظيم سبحان الله وبحمده سبحان الله العظيم سبحان الله وبحمده سبحان الله العظيم"
+        },
+        {
+          "name": "negative-istighfar-x1",
+          "text": "أستغفر الله"
+        },
+        {
+          "name": "negative-istighfar-x2",
+          "text": "أستغفر الله أستغفر الله"
+        },
+        {
+          "name": "negative-istighfar-x3",
+          "text": "أستغفر الله أستغفر الله أستغفر الله"
+        }
+      ]
+    }
+  ]
+}

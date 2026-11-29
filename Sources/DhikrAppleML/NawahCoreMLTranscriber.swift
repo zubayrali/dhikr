@@ -6,7 +6,7 @@ import DhikrCore
 /// Adapted from the proven eval pipeline (eval/nawah-coreml/swift-cli/main.swift) —
 /// segments arrive pre-cut to <=15s by the SpeechSegmenter, so no chunking here.
 /// All calls are serialized by the recognizer's inference chain; models are not thread-safe.
-public final class NawahCoreMLTranscriber: SegmentTranscriber, @unchecked Sendable {
+public final class NawahCoreMLTranscriber: DetailedSegmentTranscriber, @unchecked Sendable {
 
     enum TranscriberError: Error, CustomStringConvertible {
         case modelsMissing(String)
@@ -83,13 +83,17 @@ public final class NawahCoreMLTranscriber: SegmentTranscriber, @unchecked Sendab
     }
 
     public func transcribe(samples: [Float]) async throws -> String {
+        try await transcribeDetailed(samples: samples).text
+    }
+
+    public func transcribeDetailed(samples: [Float]) async throws -> SegmentTranscription {
         guard samples.count <= Self.windowSamples - 256 else {
             throw TranscriberError.segmentTooLong(samples.count)
         }
         return try transcribeSync(samples: samples)
     }
 
-    private func transcribeSync(samples: [Float]) throws -> String {
+    private func transcribeSync(samples: [Float]) throws -> SegmentTranscription {
         // pack audio with kaldi reflection fill
         let audioBufPtr = floatPtr(audioArr)
         let L = samples.count
@@ -142,6 +146,7 @@ public final class NawahCoreMLTranscriber: SegmentTranscriber, @unchecked Sendab
         var hState = [Float](repeating: 0, count: 640)
         var cState = [Float](repeating: 0, count: 640)
         var outIds: [Int] = []
+        var emissionFrames: [Int] = []
         var t = 0
         var sym = 0
         var steps = 0
@@ -175,6 +180,7 @@ public final class NawahCoreMLTranscriber: SegmentTranscriber, @unchecked Sendab
                 sym = 0
             } else {
                 outIds.append(k)
+                emissionFrames.append(t)
                 token = Int32(k)
                 sym += 1
                 t += d
@@ -192,9 +198,18 @@ public final class NawahCoreMLTranscriber: SegmentTranscriber, @unchecked Sendab
         for id in outIds where id != 0 {
             text += vocab[id] ?? ""
         }
-        return text.replacingOccurrences(of: "▁", with: " ")
+        let normalizedText = text.replacingOccurrences(of: "▁", with: " ")
             .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
             .trimmingCharacters(in: .whitespaces)
+        return SegmentTranscription(
+            text: normalizedText,
+            tokenIDs: outIds,
+            emissionFrames: emissionFrames,
+            encoderFrames: Array(frames.prefix(T * 384)),
+            encoderFrameCount: T,
+            encoderDimension: 384,
+            tokenPieces: outIds.map { vocab[$0] ?? "" }
+        )
     }
 }
 

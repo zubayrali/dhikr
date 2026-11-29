@@ -691,21 +691,63 @@ public enum RepetitionMiner {
         }
 
         let medoid = labels[medoidIndex]
-        guard medoid.compactScalars.count >= config.minCompactLength,
-              Set(medoid.compactScalars).count >= config.minDistinctCharacters,
-              !isSelfHarmonic(medoid.compactScalars, config: config),
-              !isKnownTemplate(medoid.compactScalars, knownCompactForms: knownCompactForms, config: config) else { return nil }
+        let canonicalSpaced = canonicalRotation(
+            of: medoid.spaced,
+            buffer: buffer,
+            knownCompactForms: knownCompactForms
+        )
+        let canonicalCompact = ArabicNormalize.compact(canonicalSpaced)
+        let canonicalScalars = Array(canonicalCompact.utf16)
+        guard canonicalScalars.count >= config.minCompactLength,
+              Set(canonicalScalars).count >= config.minDistinctCharacters,
+              !isSelfHarmonic(canonicalScalars, config: config),
+              !isKnownTemplate(canonicalScalars, knownCompactForms: knownCompactForms, config: config) else { return nil }
         let occurrences = winner.occurrences.map(\.range)
         guard let consumedUpTo = occurrences.last?.upperBound else { return nil }
         return DiscoveredPattern(
-            id: "discovered-\(fnv1a32Hex(medoid.compact))",
-            arabic: medoid.spaced,
-            compact: medoid.compact,
+            id: "discovered-\(fnv1a32Hex(canonicalCompact))",
+            arabic: canonicalSpaced,
+            compact: canonicalCompact,
             occurrences: occurrences,
             consumedUpTo: consumedUpTo,
             averageSimilarity: winner.averageSimilarity,
             occurrenceTexts: labels.map(\.spaced)
         )
+    }
+
+
+    /// Cyclic repetitions have no acoustically or textually privileged rotation.
+    /// Choose the display/matching rotation that starts like a speech onset, or
+    /// like the opening of a known library phrase, before falling back to the
+    /// text-consensus medoid.
+    private static func canonicalRotation(
+        of spaced: String,
+        buffer: RollingTranscriptBuffer,
+        knownCompactForms: [String]
+    ) -> String {
+        let words = spaced.split(whereSeparator: { $0.isWhitespace }).map(String.init)
+        guard words.count > 1 else { return spaced }
+        let onsetWords = buffer.words.filter(\.startsAtSpeechOnset).map { ArabicNormalize.compact($0.word) }
+        var best = spaced
+        var bestScore = 0
+        for offset in words.indices {
+            let rotatedWords = Array(words[offset...]) + Array(words[..<offset])
+            let rotated = rotatedWords.joined(separator: " ")
+            let first = ArabicNormalize.compact(words[offset])
+            var score = 0
+            if onsetWords.contains(where: { onset in
+                onset == first || (onset.count >= 3 && first.count >= 3 && editDistance(Array(onset.utf16), Array(first.utf16)) <= 1)
+            }) { score += 2 }
+            let openerWords = rotatedWords.prefix(2).map { ArabicNormalize.compact($0) }.joined()
+            for form in knownCompactForms {
+                if openerWords.count >= 4 && form.hasPrefix(openerWords) { score += 4 }
+            }
+            if score > bestScore {
+                bestScore = score
+                best = rotated
+            }
+        }
+        return best
     }
 
     /// Edit distance from `needle` to the best matching substring of `haystack`.

@@ -14,13 +14,15 @@ public struct RollingTranscriptBuffer: Equatable, Sendable {
         public var compactEnd: Int
         public let time: TimeInterval
         public let segmentIndex: Int
+        public let startsAtSpeechOnset: Bool
 
-        public init(word: String, compactStart: Int, compactEnd: Int, time: TimeInterval, segmentIndex: Int) {
+        public init(word: String, compactStart: Int, compactEnd: Int, time: TimeInterval, segmentIndex: Int, startsAtSpeechOnset: Bool = false) {
             self.word = word
             self.compactStart = compactStart
             self.compactEnd = compactEnd
             self.time = time
             self.segmentIndex = segmentIndex
+            self.startsAtSpeechOnset = startsAtSpeechOnset
         }
     }
 
@@ -44,13 +46,14 @@ public struct RollingTranscriptBuffer: Equatable, Sendable {
 
     /// Append one normalized transcript segment. Empty tokens are skipped; every
     /// scalar in the segment receives the segment timestamp and monotonic segment index.
-    public mutating func append(normalizedText: String, at time: TimeInterval) {
+    public mutating func append(normalizedText: String, at time: TimeInterval, speechOnset: Bool = false) {
         let tokens = normalizedText.split(whereSeparator: { $0.isWhitespace })
         guard !tokens.isEmpty else { return }
 
         let segmentIndex = nextSegmentIndex
         nextSegmentIndex += 1
 
+        var isFirstToken = true
         for token in tokens {
             let word = String(token)
             let wordScalars = Array(word.utf16)
@@ -64,8 +67,10 @@ public struct RollingTranscriptBuffer: Equatable, Sendable {
                 compactStart: start,
                 compactEnd: scalars.count,
                 time: time,
-                segmentIndex: segmentIndex
+                segmentIndex: segmentIndex,
+                startsAtSpeechOnset: speechOnset && isFirstToken
             ))
+            isFirstToken = false
         }
         enforceWindowBounds(referenceTime: time)
     }
@@ -99,6 +104,12 @@ public struct RollingTranscriptBuffer: Equatable, Sendable {
     public func time(at compactOffset: Int) -> TimeInterval? {
         guard compactOffset >= 0, compactOffset < scalarTimes.count else { return nil }
         return scalarTimes[compactOffset]
+    }
+
+    /// Whether a compact offset is exactly the first word of a segment that began
+    /// at a speech onset (not a forced-cap continuation).
+    public func isSpeechOnset(at compactOffset: Int) -> Bool {
+        words.contains { $0.compactStart == compactOffset && $0.startsAtSpeechOnset }
     }
 
     private mutating func enforceWindowBounds(referenceTime: TimeInterval) {

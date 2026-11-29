@@ -11,6 +11,9 @@ cd "$(dirname "$0")"
 "$(dirname "$0")/scripts/ensure-signing-cert.sh" 2>/dev/null || true
 APP=Dhikr.app
 VERSION=${VERSION:-0.1.0}
+# recording provenance: every session log names the build that produced it
+GIT_COMMIT="$(git rev-parse --short HEAD 2>/dev/null || echo unknown)"
+git diff --quiet HEAD 2>/dev/null || GIT_COMMIT="$GIT_COMMIT-dirty"
 MIN_MACOS=14.0
 MIN_LINKED_SDK=26.0
 SDK_VER="$(xcrun --sdk macosx --show-sdk-version)"
@@ -105,10 +108,12 @@ verify_build_version "$APP/Contents/MacOS/Dhikr"
 MODELS_SRC="eval/nawah-coreml/build/compiled"
 if [ -d "$MODELS_SRC" ]; then
   mkdir -p "$APP/Contents/Resources/Models"
-  for m in Preprocessor Encoder DecoderJoint; do
+  for m in Preprocessor Encoder DecoderJoint Decoder_fp32; do
     cp -R "$MODELS_SRC/$m.mlmodelc" "$APP/Contents/Resources/Models/"
   done
   cp "$MODELS_SRC/parakeet_vocab.json" "$APP/Contents/Resources/Models/"
+  cp "$MODELS_SRC/tokenizer_bpe1024.json" "$APP/Contents/Resources/Models/"
+  cp "$MODELS_SRC/nawah_joiner.bin" "$APP/Contents/Resources/Models/"
   SILERO_SRC="eval/silero-coreml/build/compiled/SileroVAD.mlmodelc"
   if [ -d "$SILERO_SRC" ]; then
     cp -R "$SILERO_SRC" "$APP/Contents/Resources/Models/"
@@ -134,6 +139,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>$VERSION</string>
   <key>CFBundleVersion</key><string>$VERSION</string>
+  <key>DhikrGitCommit</key><string>$GIT_COMMIT</string>
   <key>NSPrincipalClass</key><string>NSApplication</string>
   <key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
@@ -156,4 +162,6 @@ else
     codesign --force --sign - "$APP"
 fi
 echo "Built $APP $VERSION"
-if [ "${1:-}" = "run" ]; then open "$APP"; fi
+# -n forces a fresh process: plain `open` no-ops into an already running (stale)
+# instance. The new instance retires the old one (terminateSiblingInstances).
+if [ "${1:-}" = "run" ]; then open -n "$APP"; fi

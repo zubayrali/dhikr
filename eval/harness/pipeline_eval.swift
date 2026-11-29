@@ -35,6 +35,15 @@ func loadWav16k(_ path: String) throws -> [Float] {
             let p = raw.baseAddress!.advanced(by: range.lowerBound).bindMemory(to: Int16.self, capacity: n)
             for i in 0..<n { frames[i] = Float(p[i]) / 32768.0 }
         }
+    } else if fmt == 3 && bits == 32 {  // float32: what SessionRecorder writes since 2026-11-28
+        let n = (range.upperBound - range.lowerBound) / 4
+        frames = [Float](repeating: 0, count: n)
+        // the 58-byte float header leaves samples unaligned for Float: copy bytes
+        data.withUnsafeBytes { raw in
+            frames.withUnsafeMutableBytes { dst in
+                dst.copyMemory(from: UnsafeRawBufferPointer(rebasing: raw[range.lowerBound..<range.lowerBound + n * 4]))
+            }
+        }
     } else { throw NSError(domain: "wav fmt", code: 2) }
     return frames
 }
@@ -93,6 +102,152 @@ func printFreeformSummary(
     print("TOTALS: \(totalsLine)")
 }
 
+struct AcousticPipelineCasesFile: Decodable {
+    struct ExactSpec: Decodable {
+        let name: String
+        let text: String
+    }
+    struct LoopSpec: Decodable {
+        let name: String
+        let phrase: String
+        let minRepetitions: Int
+        let maxRepetitions: Int
+    }
+    struct LocalSpec: Decodable {
+        let segment: Int
+        let probe: String
+        let transcriptSubstring: String?
+        let occurrence: Int?
+        let alternatives: [ExactSpec]
+        let marginFrames: Int?
+    }
+    struct SegmentSpec: Decodable {
+        let segment: Int
+        let exact: [ExactSpec]?
+        let loops: [LoopSpec]?
+        let local: [LocalSpec]?
+    }
+    let recordings: [String: [SegmentSpec]]
+}
+
+func findOccurrences(of substring: String, in text: String) -> [Range<String.Index>] {
+    var ranges: [Range<String.Index>] = []
+    var searchStart = text.startIndex
+    while let found = text.range(of: substring, range: searchStart..<text.endIndex) {
+        ranges.append(found)
+        searchStart = found.upperBound
+    }
+    return ranges
+}
+
+/// Whole-segment coverage-matched verification of text-proposed intervals.
+/// Rejection-only gate: an interpretation is rejected when its loop hypothesis —
+/// forced to the coverage the decode claimed — explains the audio WORSE than the
+/// acoustic null (blank-through). Weak positive evidence never rejects; blurred
+/// long phrases are therefore not casualties of scorer brittleness unless the
+/// evidence is strongly negative. Noise measurements: theft margins are stable
+/// at -6..-14 across ±1-LSB seeds; correct interpretations are positive.
+/// Per-segment acoustic verification with substitution. Every library interpretation
+/// in the proposed decode is scored coverage-matched against the acoustic null;
+/// negative null-margins are rejected. A rejected interpretation then triggers a
+/// substitution search across the remaining library forms: if exactly one alternative
+/// is positive AND beats the rejected interpretation's score by a decisive gap, the
+/// intervals commit as the substitute instead of becoming residual. The bar is
+/// deliberately high — a wrong substitution consumes evidence the miner needs for
+/// discovery, so substitution must be acoustic proof, not acoustic guessing.
+func acousticVerdicts(
+    intervals: [DecodedInterval],
+    detail: SegmentTranscription,
+    scorer: NawahAcousticScorer,
+    surfaceFor: (String) -> String?,
+    alternatives: [(id: String, surface: String)],
+    segmentIndex: Int
+) async -> [String: AcousticVerdict] {
+    let threshold: Double = 0
+    let substitutionGap: Double = 8
+    let uniquenessGap: Double = 3
+    let targetTokens = detail.tokenIDs.count
+    var verdicts: [String: AcousticVerdict] = [:]
+    // Discovery verification is a later slice: rejecting a discovered form does
+    // not improve its label — the residual simply re-mines into overlapping
+    // garbage discoveries. Closed-set library interpretations are the verified
+    // surface in this slice; discoveries pass through unverified.
+    let dhikrIds = Array(Set(intervals.map(\.dhikrId)).filter { !$0.hasPrefix("discovered-") }).sorted()
+    var phrases: [String] = []
+    var ids: [String] = []
+    for dhikrId in dhikrIds {
+        guard let surface = surfaceFor(dhikrId), !surface.isEmpty else { continue }
+        ids.append(dhikrId)
+        phrases.append(surface)
+    }
+    guard !phrases.isEmpty else { return [:] }
+    do {
+        let nullScore = (try? await scorer.logLikelihoods(texts: [""], in: detail))?.first ?? .nan
+        let batch = try await scorer.exactLoopScoresBatch(
+            phrases: phrases,
+            maxRepetitions: phrases.map { _ in 5 },
+            in: detail
+        )
+        var rejectedMargins: [String: Double] = [:]
+        for (dhikrId, phrase, scores) in zip3(ids, phrases, batch) {
+            let phraseTokens = scorer.tokenIDs(for: phrase).count
+            guard let selection = AcousticCoverageSelector.select(
+                scoresByCount: scores,
+                phraseTokenCount: phraseTokens,
+                targetTokenCount: targetTokens
+            ) else { continue }
+            let margin = selection.logLikelihood - nullScore
+            if margin < threshold {
+                verdicts[dhikrId] = .reject
+                rejectedMargins[dhikrId] = margin
+                print("ACOUSTIC_ENFORCE seg=\(segmentIndex) \(dhikrId)=\(String(format: "%.1f", margin)) count=\(selection.repetitionCount) REJECT")
+            } else {
+                print("ACOUSTIC_ENFORCE seg=\(segmentIndex) \(dhikrId)=\(String(format: "%.1f", margin)) count=\(selection.repetitionCount) accept")
+            }
+        }
+        for (rejectedId, rejectedMargin) in rejectedMargins {
+            let candidates = alternatives.filter { $0.id != rejectedId && !$0.surface.isEmpty }
+            guard !candidates.isEmpty else { continue }
+            let altBatch = try await scorer.exactLoopScoresBatch(
+                phrases: candidates.map(\.surface),
+                maxRepetitions: candidates.map { _ in 5 },
+                in: detail
+            )
+            var scored: [(id: String, margin: Double)] = []
+            for (candidate, scores) in zip(candidates, altBatch) {
+                let phraseTokens = scorer.tokenIDs(for: candidate.surface).count
+                guard let selection = AcousticCoverageSelector.select(
+                    scoresByCount: scores,
+                    phraseTokenCount: phraseTokens,
+                    targetTokenCount: targetTokens
+                ) else { continue }
+                scored.append((candidate.id, selection.logLikelihood - nullScore))
+            }
+            scored.sort { $0.margin > $1.margin }
+            if let best = scored.first, best.margin > threshold,
+               best.margin - rejectedMargin >= substitutionGap {
+                let runnerUp = scored.dropFirst().first?.margin ?? -.infinity
+                if best.margin - runnerUp >= uniquenessGap {
+                    verdicts[rejectedId] = .substitute(dhikrId: best.id)
+                    print("ACOUSTIC_ENFORCE seg=\(segmentIndex) \(rejectedId) SUBSTITUTE→\(best.id) margin=\(String(format: "%.1f", best.margin))")
+                } else {
+                    print("ACOUSTIC_ENFORCE seg=\(segmentIndex) \(rejectedId) no-substitute best=\(best.id)(\(String(format: "%.1f", best.margin))) runner-up too close")
+                }
+            } else if let best = scored.first {
+                print("ACOUSTIC_ENFORCE seg=\(segmentIndex) \(rejectedId) no-substitute best=\(best.id)(\(String(format: "%.1f", best.margin)))")
+            }
+        }
+    } catch {
+        print("ACOUSTIC_ENFORCE seg=\(segmentIndex) ERROR \(error)")
+    }
+    return verdicts
+}
+
+func zip3<A, B, C>(_ a: [A], _ b: [B], _ c: [C]) -> [(A, B, C)] {
+    let n = min(a.count, min(b.count, c.count))
+    return (0..<n).map { (a[$0], b[$0], c[$0]) }
+}
+
 @main struct PipelineEval {
     static func main() async throws {
         let args = CommandLine.arguments
@@ -148,6 +303,9 @@ func printFreeformSummary(
         var partialPasses = 0
         var finalPasses = 0
         var inferenceSeconds = 0.0
+        var finalTranscriptions: [Int: SegmentTranscription] = [:]
+        var finalDecodedPaths: [Int: [DecodedInterval]] = [:]
+        var finalEventCounter = 0
 
         func appendEvent(_ time: Double, _ kind: SimEvent.Kind, segmentID: Int, text: String = "") {
             sequence += 1
@@ -156,7 +314,8 @@ func printFreeformSummary(
 
         func submitInference(samples: [Float], segmentID: Int, partial: Bool, createdAt: Double) async throws {
             let wallStart = Date()
-            let text = try await transcriber.transcribe(samples: samples)
+            let detailed = try await transcriber.transcribeDetailed(samples: samples)
+            let text = detailed.text
             let duration = Date().timeIntervalSince(wallStart)
             inferenceSeconds += duration
             let start = max(createdAt, inferenceQueueEnd)
@@ -166,6 +325,7 @@ func printFreeformSummary(
                 partialPasses += 1
                 appendEvent(end, .partialTranscript, segmentID: segmentID, text: text)
             } else {
+                finalTranscriptions[finalPasses] = detailed
                 finalPasses += 1
                 appendEvent(end, .finalTranscript, segmentID: segmentID, text: text)
                 print("seg\(finalPasses - 1) final@\(String(format: "%.2f", end))s (infer \(String(format: "%.2f", duration))s): \(text)")
@@ -251,6 +411,14 @@ func printFreeformSummary(
         let ffPipeline: FreeformDetectionPipeline? = freeformMode
             ? FreeformDetectionPipeline(libraryAdhkar: detectionAdhkar, openSetEnabled: openSetEnabled)
             : nil
+        let verifyScorer: NawahAcousticScorer? = {
+            guard environment["PIPELINE_ACOUSTIC_ENFORCE"] == "1"
+                || environment["PIPELINE_ACOUSTIC_ASSIST"] == "1" else { return nil }
+            return try? NawahAcousticScorer(
+                modelsDir: URL(fileURLWithPath: "eval/nawah-coreml/build/compiled"),
+                preferFP32Decoder: true
+            )
+        }()
         var discoveredPatterns: [DiscoveredPattern] = []
         var overlay = LiveCountOverlay()
         var countUpdates: [(time: Double, count: Int, source: String)] = []
@@ -284,14 +452,60 @@ func printFreeformSummary(
                 }
             case .finalTranscript:
                 let priorEstimated = overlay.estimatedCount
+                let thisFinalIndex = finalEventCounter
+                finalEventCounter += 1
                 if freeformMode, let ffPipeline {
-                    let result = ffPipeline.ingestFinal(
-                        text: event.text,
-                        at: event.time,
-                        continuesPreviousSegment: continuationSegmentIDs.contains(event.segmentID),
-                        continuesIntoNextSegment: forcedCapPrefixSegmentIDs.remove(event.segmentID) != nil
-                    )
+                    let continuesPrevious = continuationSegmentIDs.contains(event.segmentID)
+                    let continuesIntoNext = forcedCapPrefixSegmentIDs.remove(event.segmentID) != nil
+                    let result: FreeformDetectionPipeline.IngestResult
+                    if environment["PIPELINE_ACOUSTIC_ASSIST"] == "1", let verifyScorer, let segmentDetail = finalTranscriptions[thisFinalIndex] {
+                        let tieBreaker = AcousticTieBreaker(
+                            scoreCoverageMatched: { phrases in
+                                try? await verifyScorer.coverageMatchedLoopScoresBatch(phrases: phrases, in: segmentDetail)
+                            },
+                            onDecision: { decision in
+                                print("ACOUSTIC_ASSIST seg=\(thisFinalIndex) \(decision.kind.rawValue) winner=\(decision.winner) loser=\(decision.loser) margin=\(String(format: "%.1f", decision.margin))")
+                            }
+                        )
+                        result = await ffPipeline.ingestFinalAssisted(
+                            text: event.text,
+                            at: event.time,
+                            continuesPreviousSegment: continuesPrevious,
+                            continuesIntoNextSegment: continuesIntoNext,
+                            tieBreaker: tieBreaker
+                        )
+                    } else if environment["PIPELINE_ACOUSTIC_ENFORCE"] == "1", let verifyScorer {
+                        let segmentDetail = finalTranscriptions[thisFinalIndex]
+                        result = await ffPipeline.ingestFinalVerifiedFull(
+                            text: event.text,
+                            at: event.time,
+                            continuesPreviousSegment: continuesPrevious,
+                            continuesIntoNextSegment: continuesIntoNext,
+                            verdicts: { intervals in
+                                guard let detail = segmentDetail else { return [:] }
+                                return await acousticVerdicts(
+                                    intervals: intervals,
+                                    detail: detail,
+                                    scorer: verifyScorer,
+                                    surfaceFor: { dhikrId in
+                                        detectionAdhkar.first(where: { $0.id == dhikrId })?.arabic
+                                            ?? ffPipeline.displayArabic(for: dhikrId)
+                                    },
+                                    alternatives: detectionAdhkar.map { ($0.id, $0.arabic) },
+                                    segmentIndex: thisFinalIndex
+                                )
+                            }
+                        )
+                    } else {
+                        result = ffPipeline.ingestFinal(
+                            text: event.text,
+                            at: event.time,
+                            continuesPreviousSegment: continuesPrevious,
+                            continuesIntoNextSegment: continuesIntoNext
+                        )
+                    }
                     if !result.decodedPath.isEmpty {
+                        finalDecodedPaths[thisFinalIndex] = result.decodedPath
                         print("  → decode at \(String(format: "%.2f", event.time))s: \(result.decodedPath.map { "\($0.dhikrId)[\($0.start)-\($0.end)]" }.joined(separator: " "))")
                     }
                     if let discovery = result.newlyDiscovered {
@@ -324,6 +538,237 @@ func printFreeformSummary(
             )
         }
         print("COUNT: \(count)\(expected.map { " vs expected \($0) — \($0 == count ? "PASS" : "FAIL")" } ?? "")")
+
+        // Shadow verification (measurement-only): for every segment the text decode
+        // produced closed-set intervals for, score the matched interpretation as a
+        // coverage-matched loop over the whole segment, alongside the acoustic null
+        // and any configured alternative candidates. Prints evidence for analysis;
+        // no decision consumes it yet.
+        if environment["PIPELINE_ACOUSTIC_VERIFY"] == "1", !finalDecodedPaths.isEmpty {
+            var configLoops: [Int: [AcousticPipelineCasesFile.LoopSpec]] = [:]
+            if let casesPath = environment["PIPELINE_ACOUSTIC_CASES"],
+               let data = try? Data(contentsOf: URL(fileURLWithPath: casesPath)),
+               let casesFile = try? JSONDecoder().decode(AcousticPipelineCasesFile.self, from: data) {
+                let wavName = URL(fileURLWithPath: args[1]).lastPathComponent
+                if let key = casesFile.recordings.keys.first(where: { wavName.contains($0) }),
+                   let specs = casesFile.recordings[key] {
+                    for spec in specs {
+                        configLoops[spec.segment] = spec.loops ?? []
+                    }
+                }
+            }
+            do {
+                let verifyScorer = try NawahAcousticScorer(
+                    modelsDir: URL(fileURLWithPath: "eval/nawah-coreml/build/compiled"),
+                    preferFP32Decoder: true
+                )
+                for (segIndex, path) in finalDecodedPaths.sorted(by: { $0.key < $1.key }) {
+                    guard let detail = finalTranscriptions[segIndex] else { continue }
+                    let targetTokens = detail.tokenIDs.count
+                    var candidates: [(name: String, phrase: String, source: String, intervals: Int)] = []
+                    var seen = Set<String>()
+                    let grouped = Dictionary(grouping: path, by: \.dhikrId)
+                    for (dhikrId, intervals) in grouped {
+                        guard let surface = detectionAdhkar.first(where: { $0.id == dhikrId })?.arabic
+                            ?? ffPipeline?.displayArabic(for: dhikrId) else { continue }
+                        candidates.append((dhikrId, surface, "decoded", intervals.count))
+                        seen.insert(surface)
+                    }
+                    for spec in configLoops[segIndex] ?? [] where !seen.contains(spec.phrase) {
+                        candidates.append((spec.name, spec.phrase, "config", 0))
+                    }
+                    guard !candidates.isEmpty else { continue }
+                    let nullScore = (try? await verifyScorer.logLikelihoods(texts: [""], in: detail))?.first ?? .nan
+                    let maxReps = candidates.map { _ in 5 }
+                    do {
+                        let batch = try await verifyScorer.exactLoopScoresBatch(
+                            phrases: candidates.map(\.phrase),
+                            maxRepetitions: maxReps,
+                            in: detail
+                        )
+                        for (candidate, scores) in zip(candidates, batch) {
+                            let phraseTokens = verifyScorer.tokenIDs(for: candidate.phrase).count
+                            if let selection = AcousticCoverageSelector.select(
+                                scoresByCount: scores,
+                                phraseTokenCount: phraseTokens,
+                                targetTokenCount: targetTokens
+                            ) {
+                                print("ACOUSTIC_VERIFY seg=\(segIndex) candidate=\(candidate.name) source=\(candidate.source) intervals=\(candidate.intervals) score=\(String(format: "%.3f", selection.logLikelihood)) count=\(selection.repetitionCount) abest=\(selection.acousticBestCount) null=\(String(format: "%.3f", nullScore)) nullMargin=\(String(format: "%.3f", selection.logLikelihood - nullScore)) target=\(targetTokens) tokens=\(selection.candidateTokenCount) delta=\(selection.tokenDelta)")
+                            } else {
+                                print("ACOUSTIC_VERIFY seg=\(segIndex) candidate=\(candidate.name) source=\(candidate.source) intervals=\(candidate.intervals) ERROR no-selection")
+                            }
+                        }
+                    } catch {
+                        print("ACOUSTIC_VERIFY seg=\(segIndex) ERROR \(error)")
+                    }
+                }
+            } catch {
+                print("ACOUSTIC_VERIFY ERROR scorer-init \(error)")
+            }
+        }
+
+        // Phase 1 measurement hook. This scores already-produced final segment
+        // encoder outputs and prints evidence only; no pipeline decision consumes it.
+        if let casesPath = environment["PIPELINE_ACOUSTIC_CASES"],
+           let data = try? Data(contentsOf: URL(fileURLWithPath: casesPath)),
+           let casesFile = try? JSONDecoder().decode(AcousticPipelineCasesFile.self, from: data) {
+            let wavName = URL(fileURLWithPath: args[1]).lastPathComponent
+            let matchedKey = casesFile.recordings.keys.first { wavName.contains($0) }
+            if let key = matchedKey, let specs = casesFile.recordings[key] {
+                let scorer = try NawahAcousticScorer(
+                    modelsDir: URL(fileURLWithPath: "eval/nawah-coreml/build/compiled"),
+                    preferFP32Decoder: true
+                )
+                for spec in specs {
+                    guard let detail = finalTranscriptions[spec.segment] else {
+                        print("ACOUSTIC segment=\(spec.segment) ERROR missing-final-transcription")
+                        continue
+                    }
+                    print("ACOUSTIC segment=\(spec.segment) transcript=\(detail.text) frames=\(detail.encoderFrameCount)")
+                    let exactSpecs = spec.exact ?? []
+                    if !exactSpecs.isEmpty {
+                        let batchStarted = Date()
+                        do {
+                            let texts = [""] + exactSpecs.map(\.text)
+                            let scores = try await scorer.logLikelihoods(texts: texts, in: detail)
+                            let batchMs = Date().timeIntervalSince(batchStarted) * 1000
+                            print("ACOUSTIC_EXACT_BATCH segment=\(spec.segment) candidates=\(exactSpecs.count) ms=\(String(format: "%.1f", batchMs))")
+                            if let nullScore = scores.first {
+                                print("ACOUSTIC_EXACT segment=\(spec.segment) acoustic-null=\(String(format: "%.3f", nullScore))")
+                            }
+                            for (hypothesis, score) in zip(exactSpecs, scores.dropFirst()) {
+                                print("ACOUSTIC_EXACT segment=\(spec.segment) \(hypothesis.name)=\(String(format: "%.3f", score))")
+                            }
+                        } catch {
+                            print("ACOUSTIC_EXACT segment=\(spec.segment) ERROR \(error)")
+                        }
+                    }
+                    for local in spec.local ?? [] {
+                        do {
+                            let probeText = local.transcriptSubstring ?? local.probe
+                            let occurrences = findOccurrences(of: probeText, in: detail.text)
+                            let selected: [Range<String.Index>]
+                            if let occurrence = local.occurrence, occurrence >= 0 {
+                                selected = occurrence < occurrences.count ? [occurrences[occurrence]] : []
+                            } else {
+                                selected = occurrences
+                            }
+                            guard !selected.isEmpty else {
+                                print("ACOUSTIC_LOCAL segment=\(spec.segment) probe=\(local.probe) ERROR transcript-substring-not-found")
+                                continue
+                            }
+                            guard let reconstructedRanges = detail.reconstructedTokenRanges() else {
+                                print("ACOUSTIC_LOCAL segment=\(spec.segment) probe=\(local.probe) ERROR token-text-reconstruction-mismatch")
+                                continue
+                            }
+                            for (occurrenceIndex, transcriptRange) in selected.enumerated() {
+                                let tokenIndexes = reconstructedRanges.enumerated().compactMap { index, range -> Int? in
+                                    guard let range, range.overlaps(transcriptRange) else { return nil }
+                                    return index
+                                }
+                                guard let firstToken = tokenIndexes.first, let lastToken = tokenIndexes.last,
+                                      firstToken < detail.emissionFrames.count, lastToken < detail.emissionFrames.count else {
+                                    print("ACOUSTIC_LOCAL segment=\(spec.segment) probe=\(local.probe) occurrence=\(occurrenceIndex) ERROR no-token-span")
+                                    continue
+                                }
+                                let margin = local.marginFrames ?? 2
+                                let firstFrame = detail.emissionFrames[firstToken]
+                                let lastFrame = detail.emissionFrames[lastToken]
+                                let lower = max(0, min(firstFrame, lastFrame) - margin)
+                                let upper = min(detail.encoderFrameCount, max(firstFrame, lastFrame) + 1 + margin)
+                                guard upper > lower else {
+                                    print("ACOUSTIC_LOCAL segment=\(spec.segment) probe=\(local.probe) occurrence=\(occurrenceIndex) ERROR empty-frame-span")
+                                    continue
+                                }
+                                let frameOffset = lower * detail.encoderDimension
+                                let frameEnd = upper * detail.encoderDimension
+                                let sliced = SegmentTranscription(
+                                    text: detail.text,
+                                    tokenIDs: [],
+                                    emissionFrames: [],
+                                    encoderFrames: Array(detail.encoderFrames[frameOffset..<frameEnd]),
+                                    encoderFrameCount: upper - lower,
+                                    encoderDimension: detail.encoderDimension
+                                )
+                                print("ACOUSTIC_LOCAL segment=\(spec.segment) probe=\(local.probe) occurrence=\(occurrenceIndex) span=\(lower)-\(upper) tokens=\(firstToken)-\(lastToken)")
+                                let texts = [local.probe] + local.alternatives.map(\.text)
+                                let names = ["probe"] + local.alternatives.map(\.name)
+                                let scores = try await scorer.logLikelihoods(texts: texts, in: sliced)
+                                for (name, score) in zip(names, scores) {
+                                    print("ACOUSTIC_LOCAL_SCORE segment=\(spec.segment) probe=\(local.probe) occurrence=\(occurrenceIndex) \(name)=\(String(format: "%.3f", score))")
+                                }
+                            }
+                        } catch {
+                            print("ACOUSTIC_LOCAL segment=\(spec.segment) probe=\(local.probe) ERROR \(error)")
+                        }
+                    }
+
+                    let loopSpecs = spec.loops ?? []
+                    if !loopSpecs.isEmpty {
+                        let exactBatchStarted = Date()
+                        do {
+                            let exactBatch = try await scorer.exactLoopScoresBatch(
+                                phrases: loopSpecs.map(\.phrase),
+                                maxRepetitions: loopSpecs.map(\.maxRepetitions),
+                                in: detail
+                            )
+                            let exactBatchMs = Date().timeIntervalSince(exactBatchStarted) * 1000
+                            print("ACOUSTIC_LOOP_EXACT_BATCH segment=\(spec.segment) candidates=\(loopSpecs.count) ms=\(String(format: "%.1f", exactBatchMs))")
+                            for (hypothesis, exactScores) in zip(loopSpecs, exactBatch) {
+                                let eligible = exactScores.filter { $0.key >= hypothesis.minRepetitions }
+                                if let best = eligible.max(by: { $0.value < $1.value }) {
+                                    let byCount = exactScores.keys.sorted().map { "\($0):\(String(format: "%.1f", exactScores[$0] ?? 0))" }.joined(separator: ",")
+                                    print("ACOUSTIC_LOOP_EXACT segment=\(spec.segment) \(hypothesis.name)=\(String(format: "%.3f", best.value)) count=\(best.key) counts=\(byCount)")
+                                }
+
+                                // Coverage-matched comparison: exact acoustic fit remains
+                                // primary, while the greedy token mass anchors coverage.
+                                // The pure selector is unit-tested in DhikrCore.
+                                let phraseTokens = scorer.tokenIDs(for: hypothesis.phrase).count
+                                let targetTokens = detail.tokenIDs.count
+                                if let coverage = AcousticCoverageSelector.select(
+                                    scoresByCount: exactScores,
+                                    phraseTokenCount: phraseTokens,
+                                    targetTokenCount: targetTokens,
+                                    minRepetitions: hypothesis.minRepetitions
+                                ) {
+                                    print("ACOUSTIC_COVERAGE segment=\(spec.segment) \(hypothesis.name)=\(String(format: "%.3f", coverage.logLikelihood)) count=\(coverage.repetitionCount) acousticBestCount=\(coverage.acousticBestCount) targetTokens=\(coverage.targetTokenCount) candidateTokens=\(coverage.candidateTokenCount) tokenDelta=\(coverage.tokenDelta)")
+                                }
+                            }
+                        } catch {
+                            print("ACOUSTIC_LOOP_EXACT segment=\(spec.segment) ERROR \(error)")
+                        }
+                        if ProcessInfo.processInfo.environment["PIPELINE_ACOUSTIC_LOOP_GRAMMAR"] == "1" {
+                            for hypothesis in loopSpecs {
+                                do {
+                                    let cyclicStarted = Date()
+                                    let cyclic = try scorer.loopViterbiScore(
+                                        phrase: hypothesis.phrase,
+                                        in: detail,
+                                        maxWraps: hypothesis.maxRepetitions
+                                    )
+                                    let cyclicMs = Date().timeIntervalSince(cyclicStarted) * 1000
+                                    let byWrap = cyclic.scoresByWrap.keys.sorted().map { "\($0):\(String(format: "%.1f", cyclic.scoresByWrap[$0] ?? 0))" }.joined(separator: ",")
+                                    print("ACOUSTIC_LOOP_CYCLIC segment=\(spec.segment) \(hypothesis.name)=\(String(format: "%.3f", cyclic.bestScore)) count=\(cyclic.bestWrap) wraps=\(byWrap) ms=\(String(format: "%.1f", cyclicMs))")
+                                    let forward = try scorer.loopForwardScore(
+                                        phrase: hypothesis.phrase,
+                                        in: detail,
+                                        maxWraps: hypothesis.maxRepetitions
+                                    )
+                                    let forwardByWrap = forward.scoresByWrap.keys.sorted().map { "\($0):\(String(format: "%.1f", forward.scoresByWrap[$0] ?? 0))" }.joined(separator: ",")
+                                    let emissions = forward.scoresByEmission.keys.sorted().map { emission in
+                                        "e\(emission):\(String(format: "%.1f", forward.scoresByEmission[emission] ?? -.infinity))"
+                                    }.joined(separator: ",")
+                                    print("ACOUSTIC_LOOP_FORWARD segment=\(spec.segment) \(hypothesis.name)=\(String(format: "%.3f", forward.bestScore)) count=\(forward.bestWrap) wraps=\(forwardByWrap) greedyTokens=\(detail.tokenIDs.count) emissions=\(emissions)")
+                                } catch {
+                                    print("ACOUSTIC_LOOP_CYCLIC segment=\(spec.segment) \(hypothesis.name)=ERROR \(error)")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
 
         if let repetitionTimesPath {
             let ends = try loadRepetitionEndTimes(repetitionTimesPath)

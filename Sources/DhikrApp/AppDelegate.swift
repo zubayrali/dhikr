@@ -63,9 +63,16 @@ import DhikrAppleML
                     // trigger range; the fallback keeps the proven raw pipeline.
                     agcEnabled = false
                 }
+                let acousticScorer: NawahAcousticScorer?
+                do {
+                    acousticScorer = try NawahAcousticScorer.bundled()
+                } catch {
+                    NSLog("Acoustic tie-breaker unavailable: \(error) — running text-only free-form detection")
+                    acousticScorer = nil
+                }
                 let recognizer = NawahRecognizer(vad: vad, transcriber: transcriber, agcEnabled: agcEnabled)
                 await MainActor.run {
-                    controller.attachRecognizer(recognizer)
+                    controller.attachRecognizer(recognizer, acousticScorer: acousticScorer)
                 }
             } catch {
                 NSLog("Voice recognition unavailable: \(error) — tap mode still works")

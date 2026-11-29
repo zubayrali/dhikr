@@ -123,6 +123,10 @@ public final class FreeformSessionEngine {
 
     private var prefixMap: [String: Set<String>] { atomicPrefixes }
 
+    public func atomicPrefixIds(for extensionDhikrId: String) -> Set<String> {
+        atomicPrefixes[extensionDhikrId] ?? []
+    }
+
     private static func formLengths(adhkar: [Dhikr]) -> [String: Int] {
         var result: [String: Int] = [:]
         for dhikr in adhkar {
@@ -142,7 +146,8 @@ public final class FreeformSessionEngine {
         intervals: [DecodedInterval],
         at time: TimeInterval,
         continuesPreviousSegment: Bool = false,
-        segmentCompactLength: Int = 0
+        segmentCompactLength: Int = 0,
+        bypassAbsorption: Set<String> = []
     ) -> [Bool] {
         if !continuesPreviousSegment {
             charsSincePending = nil
@@ -168,7 +173,8 @@ public final class FreeformSessionEngine {
                 at: time,
                 gapChars: gapChars,
                 startSeparation: startSeparation,
-                continuesPreviousSegment: continuesPreviousSegment && previousEnd == nil
+                continuesPreviousSegment: continuesPreviousSegment && previousEnd == nil,
+                bypassAbsorption: bypassAbsorption
             )
             let totalAfter = blocks.reduce(0) { $0 + $1.count }
             committedFlags.append(totalAfter > totalBefore)
@@ -196,7 +202,7 @@ public final class FreeformSessionEngine {
         return committedFlags
     }
 
-    private func ingestOne(_ m: DecodedInterval, at time: TimeInterval, gapChars: Int, startSeparation: Int?, continuesPreviousSegment: Bool) {
+    private func ingestOne(_ m: DecodedInterval, at time: TimeInterval, gapChars: Int, startSeparation: Int?, continuesPreviousSegment: Bool, bypassAbsorption: Set<String>) {
         // 0. count-first label refinement: if repetitive counting began on an
         // atomic prefix because the long form was too blurred to decode, the
         // first successful long-form decode is stronger evidence about the same
@@ -212,7 +218,8 @@ public final class FreeformSessionEngine {
         }
 
         // 1. absorption: active extension block + bare atomic-prefix match
-        if let activeId = activeBlockId,
+        if !bypassAbsorption.contains(m.dhikrId),
+           let activeId = activeBlockId,
            let active = blocks.first(where: { $0.id == activeId }),
            let atomics = prefixMap[active.dhikrId],
            atomics.contains(m.dhikrId) {

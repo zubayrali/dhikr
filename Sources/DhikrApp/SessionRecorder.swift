@@ -26,7 +26,14 @@ final class SessionRecorder: @unchecked Sendable {
     private var events: [Event] = []
     private let startTime = Date()
     private let lock = NSLock()
-    private let maxSeconds = 600  // 10 min cap ≈ 19MB
+    private let maxSeconds = 600  // 10 min cap ≈ 38MB (float32)
+
+    /// Stamped into Info.plist by build.sh; replays must know which build made a recording.
+    static let buildID = Bundle.main.object(forInfoDictionaryKey: "DhikrGitCommit") as? String ?? "unknown"
+
+    init() {
+        log("build", Self.buildID)
+    }
 
     static let recordingsDir: URL = {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
@@ -60,7 +67,7 @@ final class SessionRecorder: @unchecked Sendable {
         let wavURL = Self.recordingsDir.appendingPathComponent("session-\(stamp).wav")
         let logURL = Self.recordingsDir.appendingPathComponent("session-\(stamp).jsonl")
 
-        writeWav(pcm, to: wavURL)
+        try? Self.wavData(pcm).write(to: wavURL)
         // one JSON object per line via JSONEncoder — hand-formatting breaks on
         // backslashes/newlines inside transcript details
         let encoder = JSONEncoder()
@@ -90,28 +97,30 @@ final class SessionRecorder: @unchecked Sendable {
         }
     }
 
-    private func writeWav(_ pcm: [Float], to url: URL) {
+    /// 32-bit float WAV of the exact samples the pipeline saw. Int16 rounding was
+    /// enough to flip transcripts and counts on replay, so a replay must be bit-exact.
+    static func wavData(_ pcm: [Float]) -> Data {
         var data = Data()
-        let n = pcm.count
-        let byteCount = UInt32(n * 2)
+        let byteCount = UInt32(pcm.count * 4)
         data.append(contentsOf: [0x52, 0x49, 0x46, 0x46])  // RIFF
-        data.appendLE(UInt32(36) + byteCount)
+        data.appendLE(UInt32(50) + byteCount)  // WAVE + fmt(26) + fact(12) + data header(8)
         data.append(contentsOf: [0x57, 0x41, 0x56, 0x45])  // WAVE
         data.append(contentsOf: [0x66, 0x6D, 0x74, 0x20])  // fmt
-        data.appendLE(UInt32(16))      // fmt size
-        data.appendLE(UInt16(1))       // PCM
+        data.appendLE(UInt32(18))      // fmt size (non-PCM carries cbSize)
+        data.appendLE(UInt16(3))       // WAVE_FORMAT_IEEE_FLOAT
         data.appendLE(UInt16(1))       // mono
         data.appendLE(UInt32(16000))   // rate
-        data.appendLE(UInt32(32000))   // byte rate
-        data.appendLE(UInt16(2))       // block align
-        data.appendLE(UInt16(16))      // bits
+        data.appendLE(UInt32(64000))   // byte rate
+        data.appendLE(UInt16(4))       // block align
+        data.appendLE(UInt16(32))      // bits
+        data.appendLE(UInt16(0))       // cbSize
+        data.append(contentsOf: [0x66, 0x61, 0x63, 0x74])  // fact
+        data.appendLE(UInt32(4))
+        data.appendLE(UInt32(pcm.count))
         data.append(contentsOf: [0x64, 0x61, 0x74, 0x61])  // data
         data.appendLE(byteCount)
-        for s in pcm {
-            let v = Int16(max(-1, min(1, s)) * 32767)
-            data.appendLE(UInt16(bitPattern: v))
-        }
-        try? data.write(to: url)
+        pcm.withUnsafeBufferPointer { data.append($0) }  // little-endian on Apple platforms
+        return data
     }
 }
 

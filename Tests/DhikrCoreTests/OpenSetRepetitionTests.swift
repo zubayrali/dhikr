@@ -126,6 +126,31 @@ final class OpenSetRepetitionTests: XCTestCase {
         return buffer
     }
 
+    func testMinerCanonicalizesCyclicDiscoveryToSpeechOnsetOrKnownOpener() {
+        var buffer = RollingTranscriptBuffer()
+        buffer.append(
+            normalizedText: ArabicNormalize.normalize("حزب الله ونعم الوكيل المولى ونعم النسير حسبي الله ونعم الوكيل نعم المولى ونعم النسير حسبي الله ونعم الوكيل"),
+            at: 15,
+            speechOnset: true
+        )
+        buffer.append(
+            normalizedText: ArabicNormalize.normalize("نعم المولى ونعم النصير حسبي الله ونعم الوكيل نعم المولى ونعم النسير حسبي الله ونعم الوكيل نعم المولى ونعم النفير"),
+            at: 25,
+            speechOnset: false
+        )
+
+        let pattern = RepetitionMiner.mine(
+            buffer: buffer,
+            knownCompactForms: [ArabicNormalize.compact("حسبي الله لا اله الا هو عليه توكلت وهو رب العرش العظيم")]
+        )
+
+        XCTAssertNotNil(pattern)
+        XCTAssertTrue(
+            pattern?.arabic.hasPrefix("حسبي") == true,
+            "cyclic discovery labels must not start mid-loop; got \(pattern?.arabic ?? "nil")"
+        )
+    }
+
     func testMinerDiscoversExactShortRepeatedPhrase() {
         let phrase = "رب زدني علما"
         let text = Array(repeating: phrase, count: 3).joined(separator: " ")

@@ -102,4 +102,37 @@ final class SegmenterCapTests: XCTestCase {
         XCTAssertLessThan(abs(cutSample - dipSample), 512 * 10,
                           "cut \(cutSample) should be within 10 frames of dip \(dipSample)")
     }
+
+    /// Contract NawahRecognizer.segmentDetail relies on to log WAV sample ranges:
+    /// right after a feed/flush emits a segment, the segment ends exactly where the
+    /// still-open snapshot (a forced-cap remainder, else nothing) begins.
+    func testEmittedSegmentEndsWhereOpenSnapshotBegins() {
+        var cfg = SpeechSegmenter.Config()
+        cfg.maxSegmentMs = 2000
+        var seg = SpeechSegmenter(config: cfg)
+        var input: [Float] = []
+        var checked = 0
+        func check(_ outputs: [SpeechSegmenter.Output]) {
+            for case .segment(let samples, segmentID: _) in outputs {
+                let end = input.count - (seg.openSegmentSnapshot()?.count ?? 0)
+                XCTAssertEqual(Array(input[(end - samples.count)..<end]), samples)
+                checked += 1
+            }
+        }
+        // unique sample values so any misplaced range fails the equality
+        func frame(_ i: Int, quiet: Bool) -> [Float] {
+            (0..<512).map { Float(i * 512 + $0) * (quiet ? 1e-9 : 1e-6) }
+        }
+        // 90 voiced frames with a dip at 50 force one cap split (62-frame cap), 50
+        // silent frames end the continuation before it reaches the cap again, and
+        // 20 voiced frames are left open for flush
+        for i in 0..<160 {
+            let voiced = i < 90 || i >= 140
+            let f = frame(i, quiet: i == 50 || !voiced)
+            input += f
+            check(seg.feed(frame: f, speechProbability: voiced ? 0.9 : 0.1))
+        }
+        check(seg.flush())
+        XCTAssertEqual(checked, 3, "cap split, silence end and flush segments")
+    }
 }

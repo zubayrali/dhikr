@@ -1,6 +1,7 @@
 import Foundation
 import AppKit
 import DhikrCore
+import DhikrAppleML
 import DhikrAudioMac
 
 /// Owns the session engine + recognizer wiring + persistence. The view layer observes this.
@@ -8,6 +9,9 @@ import DhikrAudioMac
 final class SessionController: ObservableObject {
     @Published var engine: SessionEngine?
     @Published var listening = false
+    /// false until the mic delivers real audio — Bluetooth headsets send ~1s of
+    /// silence first, so the panel says "Starting mic…" instead of "Listening"
+    @Published var micReady = false
     @Published var lastTranscript = ""
     @Published var unfinished: PersistedSession?
     @Published var todayTotal = 0
@@ -50,6 +54,7 @@ final class SessionController: ObservableObject {
     /// app-global input device resolution (VoiceInk pattern) — drives capture binding
     let deviceManager = AudioDeviceManager()
     private var recognizer: DhikrRecognizer?
+    private var acousticScorer: NawahAcousticScorer?
     private var eventTask: Task<Void, Never>?
     private let store = DhikrStore()
     private var countOverlay = LiveCountOverlay()
@@ -346,6 +351,7 @@ final class SessionController: ObservableObject {
     private func startListening() {
         onSessionStarted?()
         guard let recognizer else { listening = false; return }
+        micReady = false
         eventTask?.cancel()
         forcedCapContinuationSegmentIDs.removeAll()
         forcedCapPrefixSegmentIDs.removeAll()
@@ -375,17 +381,21 @@ final class SessionController: ObservableObject {
             // automatic; the token additionally guards the engine events land in
             for await event in recognizer.events {
                 guard let self else { break }
-                self.handle(event, sessionToken: token)
+                await self.handle(event, sessionToken: token)
             }
         }
     }
 
-    func attachRecognizer(_ r: DhikrRecognizer) {
+    func attachRecognizer(_ r: DhikrRecognizer, acousticScorer: NawahAcousticScorer? = nil) {
         recognizer = r
+        self.acousticScorer = acousticScorer
         voiceAvailable = true
         if let nawah = r as? NawahRecognizer {
             nawah.onLevel = { [weak self] level in
                 Task { @MainActor in self?.audioLevel = level }
+            }
+            nawah.onAudioFlowing = { [weak self] in
+                Task { @MainActor in self?.micReady = true }
             }
             // bind capture to the manager's current resolution from the start
             nawah.retargetInputDevice(deviceManager.resolveTargetUID())
@@ -399,20 +409,22 @@ final class SessionController: ObservableObject {
         }
     }
 
-    private func handle(_ event: RecognitionEvent, sessionToken token: Int) {
+    private func handle(_ event: RecognitionEvent, sessionToken token: Int) async {
         // stale-session events (e.g. a prior session's tail flush landing after a
         // rapid restart) must never ingest into the current engine
         guard token == sessionToken else { return }
         switch event {
-        case .transcript(let text, segmentID: let segmentID):
+        case .transcript(let text, segmentID: let segmentID, detail: let detail):
             lastTranscript = text
             let continuesPreviousSegment = forcedCapContinuationSegmentIDs.remove(segmentID) != nil
             let continuesIntoNextSegment = forcedCapPrefixSegmentIDs.remove(segmentID) != nil
             if freeformPipeline != nil {
-                handleFreeformTranscript(
+                await handleFreeformTranscript(
                     text,
+                    detail: detail,
                     continuesPreviousSegment: continuesPreviousSegment,
-                    continuesIntoNextSegment: continuesIntoNextSegment
+                    continuesIntoNextSegment: continuesIntoNextSegment,
+                    sessionToken: token
                 )
                 return
             }
@@ -503,16 +515,46 @@ final class SessionController: ObservableObject {
     /// the engine is the only committed-count authority.
     private func handleFreeformTranscript(
         _ text: String,
+        detail: SegmentTranscription?,
         continuesPreviousSegment: Bool,
-        continuesIntoNextSegment: Bool
-    ) {
+        continuesIntoNextSegment: Bool,
+        sessionToken token: Int
+    ) async {
         guard let pipeline = freeformPipeline else { return }
-        let result = pipeline.ingestFinal(
-            text: text,
-            at: Date().timeIntervalSince1970,
-            continuesPreviousSegment: continuesPreviousSegment,
-            continuesIntoNextSegment: continuesIntoNextSegment
-        )
+        let now = Date().timeIntervalSince1970
+        let assistEnabled = ProcessInfo.processInfo.environment["PIPELINE_ACOUSTIC_ASSIST"] != "0"
+        let result: FreeformDetectionPipeline.IngestResult
+        if assistEnabled, let scorer = acousticScorer, let detail {
+            let nawah = recognizer as? NawahRecognizer
+            let tieBreaker = AcousticTieBreaker(
+                scoreCoverageMatched: { phrases in
+                    await Task.detached(priority: .userInitiated) {
+                        try? await scorer.coverageMatchedLoopScoresBatch(phrases: phrases, in: detail)
+                    }.value
+                },
+                onDecision: { decision in
+                    nawah?.logEvent(
+                        "acoustic-assist",
+                        "\(decision.kind.rawValue) winner=\(decision.winner) loser=\(decision.loser) margin=\(String(format: "%.1f", decision.margin))"
+                    )
+                }
+            )
+            result = await pipeline.ingestFinalAssisted(
+                text: text,
+                at: now,
+                continuesPreviousSegment: continuesPreviousSegment,
+                continuesIntoNextSegment: continuesIntoNextSegment,
+                tieBreaker: tieBreaker
+            )
+            guard token == sessionToken, freeformPipeline === pipeline else { return }
+        } else {
+            result = pipeline.ingestFinal(
+                text: text,
+                at: now,
+                continuesPreviousSegment: continuesPreviousSegment,
+                continuesIntoNextSegment: continuesIntoNextSegment
+            )
+        }
         if result.decodedPath.isEmpty, result.newlyDiscovered == nil,
            !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             (recognizer as? NawahRecognizer)?.logEvent("nomatch", String(text.prefix(80)))

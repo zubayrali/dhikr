@@ -17,6 +17,8 @@ final class NawahRecognizer: @unchecked Sendable, DhikrRecognizer {
     private let agcEnabled: Bool
     private var capture: AudioCapture?
     private var chunker = FrameChunker()
+    /// samples handed to the segmenter this session == position in the recorded WAV
+    private var fedSamples = 0
     private var agc = AutomaticGainControl()
     // 14s cap: speech + 300ms pre-roll + 800ms hangover must fit the preprocessor
     // window (240240 samples ≈ 15s) — worst case 238400 samples at 14s speech.
@@ -44,6 +46,11 @@ final class NawahRecognizer: @unchecked Sendable, DhikrRecognizer {
     private var recorder: SessionRecorder?
     /// smoothed input level 0...1, ~10Hz, for the UI meter
     var onLevel: ((Float) -> Void)?
+    /// once per session, when the first non-silent buffer arrives. Bluetooth
+    /// headsets deliver ~1s of exact zeros while switching to the mic profile
+    /// (measured 0.98–1.15s on earbuds); speech in that window is lost.
+    var onAudioFlowing: (() -> Void)?
+    private var audioFlowing = false
     /// device uid requested before capture started — applied at start()
     private var pendingDeviceUID: String??
 
@@ -133,6 +140,8 @@ final class NawahRecognizer: @unchecked Sendable, DhikrRecognizer {
         makeStream()
         resetInferenceStateForNewSession()
         chunker = FrameChunker()
+        fedSamples = 0
+        audioFlowing = false
         agc = AutomaticGainControl()
         vad.reset()
         partialScheduler.reset()
@@ -212,6 +221,7 @@ final class NawahRecognizer: @unchecked Sendable, DhikrRecognizer {
         let tail = segmenter.flush()
         for output in tail {
             if case .segment(let samples, segmentID: let segmentID) = output {
+                snapshotRecorder()?.log("segment", segmentDetail(samples.count))
                 enqueueInference(samples, segmentID: segmentID, kind: .final)
             }
         }
@@ -250,6 +260,11 @@ final class NawahRecognizer: @unchecked Sendable, DhikrRecognizer {
         guard running else { return }
         let samples = Array(UnsafeBufferPointer(start: data[0], count: Int(buffer.frameLength)))
         recorder?.append(samples)
+        if !audioFlowing, samples.contains(where: { $0 != 0 }) {
+            audioFlowing = true
+            recorder?.log("audio", "first non-silent input")
+            onAudioFlowing?()
+        }
 
         // input level: RMS normalized to a useful display range, smoothed, ~10Hz updates
         var sq: Float = 0
@@ -268,6 +283,7 @@ final class NawahRecognizer: @unchecked Sendable, DhikrRecognizer {
             // model pipeline sees the same AGC-normalized frames in live capture
             // and offline replay. The UI level meter intentionally stays raw.
             let gainedFrame = agcEnabled ? agc.process(frame: frame) : frame
+            fedSamples += frame.count
             let prob = vad.score(frame: gainedFrame)
             for output in segmenter.feed(frame: gainedFrame, speechProbability: prob) {
                 switch output {
@@ -278,12 +294,21 @@ final class NawahRecognizer: @unchecked Sendable, DhikrRecognizer {
                 case .segmentRebased(segmentID: let segmentID):
                     continuation.yield(.segmentRebased(segmentID: segmentID))
                 case .segment(let samples, segmentID: let segmentID):
-                    recorder?.log("segment", "\(samples.count) samples (\(samples.count / 16000)s)")
+                    recorder?.log("segment", segmentDetail(samples.count))
                     enqueueInference(samples, segmentID: segmentID, kind: .final)
                 }
             }
             schedulePartialIfNeeded()
         }
+    }
+
+    /// Exact WAV sample range of a just-emitted segment. Event wall time lags the
+    /// audio (a forced cap splits at an earlier quiet frame), so replays need this.
+    /// A cap split leaves its remainder open in the segmenter; a silence end or
+    /// flush leaves nothing open, so the segment ends at the last fed sample.
+    private func segmentDetail(_ count: Int) -> String {
+        let end = fedSamples - (segmenter.openSegmentSnapshot()?.count ?? 0)
+        return "\(count) samples (\(count / 16000)s) range=\(end - count)-\(end)"
     }
 
     private func schedulePartialIfNeeded() {
@@ -345,13 +370,24 @@ final class NawahRecognizer: @unchecked Sendable, DhikrRecognizer {
             guard let self else { return }
             defer { self.adjustInferencePending(by: -1) }
             do {
-                let text = try await self.transcriber.transcribe(samples: samples)
-                guard self.isCurrentGeneration(generation) else { return }
                 switch kind {
                 case .final:
+                    let text: String
+                    let detail: SegmentTranscription?
+                    if let detailedTranscriber = self.transcriber as? DetailedSegmentTranscriber {
+                        let d = try await detailedTranscriber.transcribeDetailed(samples: samples)
+                        text = d.text
+                        detail = d
+                    } else {
+                        text = try await self.transcriber.transcribe(samples: samples)
+                        detail = nil
+                    }
+                    guard self.isCurrentGeneration(generation) else { return }
                     self.snapshotRecorder()?.log("transcript", text.isEmpty ? "(empty)" : text)
-                    self.snapshotContinuation().yield(.transcript(text, segmentID: segmentID))
+                    self.snapshotContinuation().yield(.transcript(text, segmentID: segmentID, detail: detail))
                 case .partial:
+                    let text = try await self.transcriber.transcribe(samples: samples)
+                    guard self.isCurrentGeneration(generation) else { return }
                     self.snapshotRecorder()?.log("partial-transcript", text.isEmpty ? "(empty)" : text)
                     self.snapshotContinuation().yield(.partialTranscript(text, segmentID: segmentID))
                 }
