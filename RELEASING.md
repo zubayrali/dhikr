@@ -23,7 +23,8 @@ Nothing else changes — Sparkle works the same either way.
 
 ## What's already set up (one-time, done 2026-11-29)
 
-GitHub secrets on `zubayrali/dhikr`:
+GitHub secrets on `zubayrali/dhikr` — NOTE: unused by the current local-release
+flow; retained in case CI-side signing is ever revisited (e.g. with notarization):
 
 | secret | what |
 |---|---|
@@ -41,14 +42,21 @@ new key in a manually-installed release, so back it up somewhere safe **now**.
 ## Cutting a release
 
 ```bash
-git tag v0.2.0 && git push origin v0.2.0
+# 1. land everything on main, decide the version number
+# 2. build + sign + package + sparkle-sign locally:
+VERSION=0.2.1 ./scripts/release.sh
+# 3. publish (tags, waits for the CI test gate, uploads, pushes the feed):
+./scripts/publish.sh 0.2.1
 ```
 
-CI then: runs the full test suite + iOS compile guards → builds universal →
-signs with hardened runtime → (notarizes if creds ever exist) → packages the
-DMG and update zip → signs the zip with the Sparkle ed25519 key → inserts the
-release into `appcast.xml` → publishes the GitHub Release with both assets →
-commits the updated `appcast.xml` back to `main` so clients see it.
+Why local artifacts rather than CI builds: voice recognition needs ~131MB of
+CoreML models that are not in git and cannot be publicly hosted as standalone
+weights (NOTICE). Just as important, the accuracy scoreboard — the product's
+compass — only runs locally against the private eval-set recordings, so the
+binary that ships should be the binary that was actually validated. CI is the
+verification gate (`publish.sh` waits for it before uploading anything); the
+release artifact is local. `publish.sh` refuses to publish a gutted build: it
+verifies the zip is universal, deep-signed, and contains the ASR models.
 
 Versioning is automatic: `CFBundleShortVersionString` comes from the tag,
 `CFBundleVersion` is the git commit count (monotonic — this is what Sparkle
@@ -63,12 +71,13 @@ release. `scripts/update-appcast.py` is the only thing that should edit it;
 it validates the XML before writing (a malformed feed silently kills update
 checks for every user).
 
-## Local release (same pipeline, your machine)
+## What release.sh does locally
 
-```bash
-export SIGN_IDENTITY="Dhikr Development"
-VERSION=0.2.0 ./scripts/release.sh
-```
+Builds universal (per-arch + lipo — never multi-arch swift build, see
+build.sh comments), signs inside-out with hardened runtime, packages DMG +
+update zip, signs the zip with the Sparkle ed25519 key, inserts the release
+into appcast.xml. If Apple notarization creds are ever present in the env
+(NOTARY_KEY/NOTARY_KEY_ID/NOTARY_ISSUER_ID) it notarizes + staples first.
 
 Requires the Sparkle tools (`sign_update`) — extract `Sparkle-2.x.x.tar.xz` into
 `~/.cache/dhikr-sparkle/` (already done; `SPARKLE_SIGN_UPDATE` overrides the path)

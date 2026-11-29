@@ -82,11 +82,18 @@ model that makes this livable, designed 2026-11-29:
   ONLY thing Sparkle compares); short version = tag. Dev builds derive display
   version from `git describe`, never a bare release-looking number. CI release
   checkouts need `fetch-depth: 0` or the count collapses to 1.
+- **Releases are built locally, never in CI** (`VERSION=x.y.z ./scripts/release.sh
+  && ./scripts/publish.sh x.y.z`): the ASR models are not in git and may not be
+  publicly hosted as standalone weights (NOTICE), and the accuracy scoreboard —
+  the product's compass — only runs locally against the private eval-set. The
+  shipped binary must be the validated binary. CI is the test gate publish.sh
+  waits for. Multi-arch `swift build` is FORBIDDEN in build.sh — the xcodebuild
+  backend mis-forwards -Xlinker in older toolchains; per-arch + lipo instead.
 - **The update feed is `appcast.xml` at the repo root**, served via
   raw.githubusercontent.com (SUFeedURL). Only `scripts/update-appcast.py` may
   edit it — it inserts/replaces one item per release and validates the XML
-  before writing (a malformed feed silently kills updates for everyone). CI
-  commits it back to main AFTER the release assets exist (else clients hit 404s).
+  before writing (a malformed feed silently kills updates for everyone).
+  publish.sh commits it AFTER the release assets exist (else clients hit 404s).
 - **Signing identity**: releases use the same self-signed `Dhikr Development`
   cert as local dev builds (valid 2026-2036, exported as a clean single-identity
   p12 in `~/keys/dhikr-release-signing.p12` + GH secrets). TCC keys mic

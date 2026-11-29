@@ -1,0 +1,45 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: macos-26
+    steps:
+      # fetch-depth 0: build.sh derives CFBundleVersion from the commit count —
+      # shallow clones would collapse it, and depth is cheap here anyway
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Toolchain inventory
+        run: |
+          xcodebuild -version
+          ls -d /Applications/Xcode*.app 2>/dev/null
+          xcrun --sdk macosx --show-sdk-version
+      - name: Compile all targets
+        # swift test alone never compiles DhikrApp: no test target depends on
+        # it, so app-only compile errors (e.g. SDK-version symbol drift) would
+        # otherwise surface only at release time
+        run: swift build
+      - name: Run test suite
+        run: swift test
+      # AGENTS.md portability invariant: the shared libraries must keep
+      # compiling for iOS even though only macOS ships today.
+      - name: iOS compile guard — DhikrCore
+        run: xcodebuild build -scheme DhikrCore -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO
+      - name: iOS compile guard — DhikrAppleML
+        run: xcodebuild build -scheme DhikrAppleML -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO
+
+# NOTE: there is deliberately no CI release job. The release artifact must be
+# the binary that passed LOCAL accuracy validation, and voice recognition needs
+# ~131MB of CoreML models that are not in git and cannot be publicly hosted as
+# standalone weights (NOTICE). Releases are built + published locally:
+#   VERSION=x.y.z ./scripts/release.sh && ./scripts/publish.sh x.y.z
+# The tag-triggered run of this workflow is the CI gate publish.sh waits for.

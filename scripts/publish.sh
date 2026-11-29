@@ -1,0 +1,103 @@
+#!/bin/bash
+# Publish a locally-built release: tag -> wait for CI green -> GitHub Release
+# with the LOCAL artifacts -> push the appcast update.
+#
+# Why local artifacts and not CI builds: the app's voice recognition needs
+# ~131MB of CoreML models that are not in git and must never be publicly
+# redistributed as standalone weights (NOTICE). Just as important: the accuracy
+# scoreboard — the product's compass — only runs locally against the private
+# eval-set recordings, so the binary that ships should be the binary that was
+# actually validated. CI is the verification gate; the release artifact is local.
+#
+# Usage:  ./scripts/publish.sh 0.2.0
+# Prereq: VERSION=x.y.z ./scripts/release.sh completed successfully
+set -e
+cd "$(dirname "$0")/.."
+
+VERSION="${1:?usage: ./scripts/publish.sh X.Y.Z}"
+TAG="v$VERSION"
+DMG="dist/Dhikr-$VERSION.dmg"
+ZIP="dist/Dhikr-$VERSION.zip"
+
+for f in "$DMG" "$ZIP"; do
+    [ -f "$f" ] || { echo "ERROR: $f missing — run VERSION=$VERSION ./scripts/release.sh first"; exit 1; }
+done
+grep -q "<title>$VERSION</title>" appcast.xml || {
+    echo "ERROR: appcast.xml has no item for $VERSION — did release.sh complete?"
+    exit 1
+}
+
+# the artifacts must not be stale: the zipped app must be universal and validly signed
+echo "== verifying artifacts =="
+TMPVERIFY=$(mktemp -d)
+trap 'rm -rf "$TMPVERIFY"' EXIT
+ditto -x -k "$ZIP" "$TMPVERIFY"
+[ -d "$TMPVERIFY/Dhikr.app" ] || { echo "ERROR: zip does not contain Dhikr.app at its root"; exit 1; }
+file "$TMPVERIFY/Dhikr.app/Contents/MacOS/Dhikr" | grep -q "universal binary with 2 architectures" || {
+    echo "ERROR: zipped binary is not universal arm64+x86_64"
+    exit 1
+}
+codesign --verify --deep --strict "$TMPVERIFY/Dhikr.app" || {
+    echo "ERROR: zipped app fails deep signature verification"
+    exit 1
+}
+[ -d "$TMPVERIFY/Dhikr.app/Contents/Resources/Models/Encoder.mlmodelc" ] || {
+    echo "ERROR: zipped app is missing the ASR models — refusing to publish a gutted build"
+    exit 1
+}
+echo "artifacts OK (universal, signed, models present)"
+
+# working tree must be clean except appcast.xml — anything else unreleased
+# means the artifacts do not match the committed source
+if [ -n "$(git status --porcelain -- . ':!appcast.xml')" ]; then
+    echo "ERROR: working tree dirty beyond appcast.xml — commit first, so the tag matches reality"
+    git status --short -- . ':!appcast.xml'
+    exit 1
+fi
+
+if git rev-parse "$TAG" >/dev/null 2>&1; then
+    echo "ERROR: tag $TAG already exists. If re-releasing the same version, delete it first:"
+    echo "  git tag -d $TAG && git push origin :refs/tags/$TAG && gh release delete $TAG --yes"
+    exit 1
+fi
+
+echo "== tagging $TAG at $(git rev-parse --short HEAD) =="
+git tag "$TAG"
+git push origin "$TAG"
+
+echo "== waiting for CI test gate =="
+# the tag push triggers the workflow; give GitHub a moment to register the run
+sleep 15
+RUN=""
+for i in 1 2 3 4 5 6; do
+    RUN="$(gh run list --branch "$TAG" --limit 1 --json databaseId -q '.[0].databaseId' 2>/dev/null)"
+    [ -n "$RUN" ] && break
+    sleep 5
+done
+if [ -n "$RUN" ]; then
+    if gh run watch "$RUN" --exit-status --interval 30 >/dev/null 2>&1; then
+        echo "CI gate: PASS"
+    else
+        echo "ERROR: CI failed for $TAG — NOT publishing. Fix, then re-run:"
+        echo "  git tag -d $TAG && git push origin :refs/tags/$TAG"
+        echo "  ./scripts/publish.sh $VERSION"
+        exit 1
+    fi
+else
+    echo "WARNING: could not find the CI run for $TAG — publishing without the gate."
+    echo "         (check https://github.com/zubayrali/dhikr/actions manually)"
+fi
+
+echo "== publishing GitHub release =="
+gh release create "$TAG" "$DMG" "$ZIP" \
+    --title "Dhikr $VERSION" \
+    --generate-notes
+
+echo "== publishing update feed =="
+git add appcast.xml
+git commit -m "appcast: $TAG"
+git push origin main
+
+echo "PUBLISHED: $TAG"
+echo "  release: https://github.com/zubayrali/dhikr/releases/tag/$TAG"
+echo "  feed live: clients will see the update within a day (or on Check for Updates)"
