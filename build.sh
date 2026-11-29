@@ -95,24 +95,38 @@ rm -rf "$APP" .build/universal
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" .build/universal
 
 # universal release build via SwiftPM
-# full log retained: tail -1 here once swallowed the actual compile error in CI,
-# leaving only swiftpm's useless "Build failed" summary line
+# Per-arch builds + lipo, NEVER multi-arch in one invocation: `swift build
+# --arch arm64 --arch x86_64` silently switches to the xcodebuild backend,
+# which in older toolchains mis-forwards -Xlinker flags as bare clang inputs
+# (CI failure 2026-11-29: "clang: error: unknown argument: -platform_version")
+# — and Apple engineers consider that backend unsupported anyway. Single-arch
+# builds use the reliable llbuild backend where -Xlinker maps to clang's own
+# correct forwarding. Each arch lands in .build/release/dhikr, so copy aside
+# before the next build clobbers it.
+# Full log retained: tail -1 here once swallowed the actual compile error in CI,
+# leaving only swiftpm's useless "Build failed" summary line.
 BUILD_LOG=.build/build.log
-if ! swift build -c release --arch arm64 --arch x86_64 \
-  -Xlinker -platform_version -Xlinker macos -Xlinker "$MIN_MACOS" -Xlinker "$SDK_VER" \
-  -Xlinker -rpath -Xlinker @executable_path/../Frameworks \
-  > "$BUILD_LOG" 2>&1; then
-  echo "ERROR: swift build failed — errors from the log:"
-  grep -n -A2 "error:" "$BUILD_LOG" | head -40
-  echo "(full log: $BUILD_LOG)"
-  exit 1
-fi
-tail -1 "$BUILD_LOG"
+: > "$BUILD_LOG"
+build_arch() {
+  local arch="$1"
+  echo "== swift build -c release --arch $arch =="
+  if ! swift build -c release --arch "$arch" \
+    -Xlinker -platform_version -Xlinker macos -Xlinker "$MIN_MACOS" -Xlinker "$SDK_VER" \
+    -Xlinker -rpath -Xlinker @executable_path/../Frameworks \
+    >> "$BUILD_LOG" 2>&1; then
+    echo "ERROR: swift build ($arch) failed — errors from the log:"
+    grep -n -A2 "error:" "$BUILD_LOG" | head -40
+    echo "(full log: $BUILD_LOG)"
+    exit 1
+  fi
+  cp .build/release/dhikr ".build/dhikr-$arch"
+}
+build_arch arm64
+build_arch x86_64
+lipo -create -output .build/universal/dhikr .build/dhikr-arm64 .build/dhikr-x86_64
+echo "universal binary: $(lipo -archs .build/universal/dhikr)"
 
-BIN=.build/apple/Products/Release/dhikr
-if [ ! -f "$BIN" ]; then BIN=.build/out/Products/Release/dhikr; fi
-if [ ! -f "$BIN" ]; then BIN=$(find .build -name dhikr -type f -path "*/Products/Release/*" | head -1); fi
-cp "$BIN" "$APP/Contents/MacOS/Dhikr"
+cp .build/universal/dhikr "$APP/Contents/MacOS/Dhikr"
 
 # Sparkle.framework: the in-place self-updater. Critical for unsigned distribution —
 # manual DMG re-downloads repeat the Gatekeeper right-click dance every update and
