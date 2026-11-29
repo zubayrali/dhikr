@@ -95,10 +95,19 @@ rm -rf "$APP" .build/universal
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" .build/universal
 
 # universal release build via SwiftPM
-swift build -c release --arch arm64 --arch x86_64 \
+# full log retained: tail -1 here once swallowed the actual compile error in CI,
+# leaving only swiftpm's useless "Build failed" summary line
+BUILD_LOG=.build/build.log
+if ! swift build -c release --arch arm64 --arch x86_64 \
   -Xlinker -platform_version -Xlinker macos -Xlinker "$MIN_MACOS" -Xlinker "$SDK_VER" \
   -Xlinker -rpath -Xlinker @executable_path/../Frameworks \
-  2>&1 | tail -1
+  > "$BUILD_LOG" 2>&1; then
+  echo "ERROR: swift build failed — errors from the log:"
+  grep -n -A2 "error:" "$BUILD_LOG" | head -40
+  echo "(full log: $BUILD_LOG)"
+  exit 1
+fi
+tail -1 "$BUILD_LOG"
 
 BIN=.build/apple/Products/Release/dhikr
 if [ ! -f "$BIN" ]; then BIN=.build/out/Products/Release/dhikr; fi

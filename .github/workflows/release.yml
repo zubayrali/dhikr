@@ -14,6 +14,16 @@ jobs:
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
+      - name: Toolchain inventory
+        run: |
+          xcodebuild -version
+          ls -d /Applications/Xcode*.app 2>/dev/null
+          xcrun --sdk macosx --show-sdk-version
+      - name: Compile all targets
+        # swift test alone never compiles DhikrApp: no test target depends on
+        # it, so app-only compile errors (e.g. SDK-version symbol drift) would
+        # otherwise surface only in the release job
+        run: swift build
       - name: Run test suite
         run: swift test
       # AGENTS.md portability invariant: the shared libraries must keep
