@@ -47,11 +47,18 @@ codesign --verify --deep --strict "$TMPVERIFY/Dhikr.app" || {
 }
 echo "artifacts OK (universal, signed, models present)"
 
-# working tree must be clean except appcast.xml — anything else unreleased
-# means the artifacts do not match the committed source
-if [ -n "$(git status --porcelain -- . ':!appcast.xml')" ]; then
-    echo "ERROR: working tree dirty beyond appcast.xml — commit first, so the tag matches reality"
-    git status --short -- . ':!appcast.xml'
+# the artifacts must match committed source. Fatal: modified tracked files, or
+# untracked files that are build inputs (a binary compiled from source the tag
+# does not contain would be unreviewable). Untracked docs/specs are fine.
+if [ -n "$(git status --porcelain --untracked-files=no -- . ':!appcast.xml')" ]; then
+    echo "ERROR: modified tracked files beyond appcast.xml — commit first, so the tag matches reality"
+    git status --short --untracked-files=no -- . ':!appcast.xml'
+    exit 1
+fi
+UNTRACKED_INPUTS="$(git ls-files --others --exclude-standard -- Sources Tests scripts Package.swift build.sh)"
+if [ -n "$UNTRACKED_INPUTS" ]; then
+    echo "ERROR: untracked build inputs — the binary may contain source the tag would not:"
+    echo "$UNTRACKED_INPUTS"
     exit 1
 fi
 
