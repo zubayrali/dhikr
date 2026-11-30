@@ -830,9 +830,19 @@ inline LibraryForms.
   product viewport caps (Adhkar 240, Routines 176) in addition to the anchor-screen cap.
   The Adhkar tab once expanded to the full screen when measurement was treated as the
   desired height; compact filtered/search results should shrink instead.
-- Popover glass is `.regularMaterial` + `DS.Colors.popoverBackdrop` on macOS 26+, clear
-  before 26 so AppKit's native inset material remains untouched. Cards use the translucent
-  popover tokens, never the opaque main-window card colors.
+- Popover glass is REAL system glass on macOS 26+ (2026-11-29, user-approved): the backdrop
+  is `PanelGlassBackdrop` (NSGlassEffectView via NSViewRepresentable), cards and the tab bar
+  use `.glassEffect`. Do NOT reintroduce `.regularMaterial`+overlay or fixed-alpha card fills:
+  hand-mixed translucency cannot follow System Settings > Appearance, which is the whole point
+  (the glass-level key is NSGlobalDomain `NSGlassTintAmount`, float 0=clear..1=tinted — verified
+  live: same binary renders opaque vs bleeding-through glass as it changes). Small control
+  fills inside cards (`popoverControlFill`) stay fixed-alpha — they need contrast against the
+  card, not the desktop. Pre-26 keeps the legacy path untouched.
+- macOS 27 QA breakage: the `menu bar 2` System-Events idiom is gone SYSTEM-WIDE (even
+  ControlCenter reports none), and status items never appear in CGWindowList — only the
+  popover window does, once open. `screencapture` still works; windows of other apps can be
+  composited over QA targets, so floating/QA windows need a high `window.level`. For quick
+  surface iteration a standalone host harness beats menu-bar automation.
 - GUI QA is possible without Orca: `screencapture` works, System Events can click
   `menu bar item 1 of menu bar 2` of process `Dhikr`, and Quartz mouse/scroll events can
   drive tabs/menus. `CGWindowListCopyWindowInfo` reports the popover's logical bounds

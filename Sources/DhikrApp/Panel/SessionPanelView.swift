@@ -168,14 +168,7 @@ struct SessionPanelView: View {
             }
         }
         .padding(4)
-        .background(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(DS.Colors.popoverCardFill)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(DS.Colors.popoverHairline, lineWidth: 0.7)
-        )
+        .modifier(TabBarGlassOrFallback())
     }
 
     @ViewBuilder
@@ -903,12 +896,29 @@ struct SessionPanelView: View {
 
 // MARK: - popover-local glass components
 
+/// Card-scale chrome surfaces (the tab bar container) use real glass on
+/// macOS 26+ so the whole panel responds to the system glass level as one
+/// material family; pre-26 keeps the hand-tuned translucent fill + hairline.
+private struct TabBarGlassOrFallback: ViewModifier {
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+        if #available(macOS 26.0, *) {
+            content.glassEffect(.regular, in: shape)
+        } else {
+            content
+                .background(shape.fill(DS.Colors.popoverCardFill))
+                .overlay(shape.strokeBorder(DS.Colors.popoverHairline, lineWidth: 0.7))
+        }
+    }
+}
+
 private struct PopoverGlassSurface: View {
     var body: some View {
         if #available(macOS 26.0, *) {
-            Rectangle()
-                .fill(.regularMaterial)
-                .overlay(Rectangle().fill(DS.Colors.popoverBackdrop))
+            // Real system glass: transparency follows System Settings >
+            // Appearance like every native panel. The popover balloon clips
+            // it to shape, so no fixed-alpha overlay is wanted or needed.
+            PanelGlassBackdrop()
                 .ignoresSafeArea()
         } else {
             Color.clear
@@ -933,12 +943,22 @@ private struct PopoverGlassCard<Content: View>: View {
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        content
-            .padding(padding)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(shape.fill(DS.Colors.popoverCardFill))
-            .clipShape(shape)
-            .overlay(shape.strokeBorder(DS.Colors.popoverHairline, lineWidth: 0.7))
+        if #available(macOS 26.0, *) {
+            // Glass cards on the glass panel: each renders real system glass
+            // and adapts with the system glass level. No hand-drawn hairline —
+            // glass owns its own edge treatment.
+            content
+                .padding(padding)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .glassEffect(.regular, in: shape)
+        } else {
+            content
+                .padding(padding)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(shape.fill(DS.Colors.popoverCardFill))
+                .clipShape(shape)
+                .overlay(shape.strokeBorder(DS.Colors.popoverHairline, lineWidth: 0.7))
+        }
     }
 }
 

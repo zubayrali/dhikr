@@ -24,10 +24,6 @@ enum DS {
             dark: DSColor.rgb(0x10251A)
         )
 
-        static let popoverBackdrop = DSColor.dynamic(
-            light: DSColor.rgb(0xFFFFFF, alpha: 0.68),
-            dark: DSColor.rgb(0x000000, alpha: 0.42)
-        )
         static let chartTrack = DSColor.dynamic(
             light: DSColor.rgb(0x000000, alpha: 0.07),
             dark: DSColor.rgb(0xFFFFFF, alpha: 0.10)
