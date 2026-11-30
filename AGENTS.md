@@ -843,6 +843,12 @@ inline LibraryForms.
   popover window does, once open. `screencapture` still works; windows of other apps can be
   composited over QA targets, so floating/QA windows need a high `window.level`. For quick
   surface iteration a standalone host harness beats menu-bar automation.
+- THAW INTERFERENCE (diagnosed 2026-11-29, thaw-app/Thaw#1740): Thaw 3 beta on macOS 27 can
+  eat Dhikr's status item ENTIRELY (not in bar, not in its own hidden overlay) because the
+  live count mutates the title and corrupts Thaw's title-keyed identity tracking. If the
+  icon "doesn't exist" during QA, quit Thaw before concluding the app is broken — the item
+  renders perfectly without it. The live-count title is a core feature; do not sacrifice it
+  to appease menu bar managers.
 - GUI QA is possible without Orca: `screencapture` works, System Events can click
   `menu bar item 1 of menu bar 2` of process `Dhikr`, and Quartz mouse/scroll events can
   drive tabs/menus. `CGWindowListCopyWindowInfo` reports the popover's logical bounds
