@@ -98,6 +98,15 @@ model that makes this livable, designed 2026-11-29:
   cert as local dev builds (valid 2026-2036, exported as a clean single-identity
   p12 in `~/keys/dhikr-release-signing.p12` + GH secrets). TCC keys mic
   permission to the cert leaf — the grant survives updates. Never ship ad-hoc.
+- **Self-signed + hardened runtime + embedded frameworks is DEAD ON LAUNCH
+  without `com.apple.security.cs.disable-library-validation`** (verified
+  2026-11-29 on macOS 27): dyld aborts "mapping process and mapped file
+  (non-platform) have different Team IDs" because library validation cannot
+  match a team-less host with team-less frameworks. The entitlement is in
+  scripts/entitlements.plist — never remove it while the app is self-signed.
+  Smoke-test any signing change by LAUNCHING the release-configured binary,
+  not a re-signed copy: v0.2.0 shipped this crash because every pre-release
+  launch test used non-hardened re-signed copies.
 - **Upgrade path to notarization**: drop the four NOTARY_* secrets in and the
   same pipeline notarizes + staples automatically (release.sh detects them).
   Switching SIGN_IDENTITY to a Developer ID cert re-prompts mic once per user.
