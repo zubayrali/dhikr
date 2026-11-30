@@ -12,11 +12,13 @@ import Sparkle
     /// Sparkle in-place self-updates: critical for unsigned distribution, where
     /// every manual DMG re-download would repeat the Gatekeeper right-click dance
     /// and re-prompt mic permission. In-place updates inherit neither.
-    private let updaterController = SPUStandardUpdaterController(
-        startingUpdater: true, updaterDelegate: nil, userDriverDelegate: nil
-    )
+    /// Owned by UpdateService so Settings → About drives the same instance.
+    private var updaterController: SPUStandardUpdaterController { UpdateService.shared.controller }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // Eagerly start the updater: the computed property above is lazy, but
+        // automatic background checks must begin at launch, not on first menu use.
+        _ = updaterController
         terminateSiblingInstances()
         mainWindow = MainWindowController(sessionController: controller)
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)

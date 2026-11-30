@@ -19,6 +19,7 @@ struct SettingsPageView: View {
             remindersSection
             audioSection
             privacySection
+            aboutSection
         }
         .formStyle(.grouped)
         .dhikrSoftTopScrollEdge()
@@ -121,6 +122,45 @@ struct SettingsPageView: View {
         } footer: {
             sectionFooter("Recording stores audio and event logs locally in ~/Library/Application Support/Dhikr/recordings. Nothing leaves the device.")
         }
+    }
+
+    private var aboutSection: some View {
+        Section {
+            LabeledContent {
+                Text(UpdateService.shared.versionLine)
+                    .foregroundStyle(.secondary)
+                    .textSelection(.enabled)
+            } label: {
+                settingLabel(
+                    "Dhikr",
+                    subtitle: "On-device voice dhikr counter. No accounts, no analytics — audio never leaves the device."
+                )
+            }
+
+            Toggle(isOn: automaticUpdateChecks) {
+                settingLabel(
+                    "Check for updates automatically",
+                    subtitle: "Updates download in the background and install themselves in place."
+                )
+            }
+
+            Button {
+                UpdateService.shared.checkForUpdates()
+            } label: {
+                Text("Check for Updates…")
+            }
+        } header: {
+            Text("About")
+        } footer: {
+            sectionFooter("In-place updates never repeat the one-time right-click install or the microphone permission. The number in parentheses is the build version updates are compared by.")
+        }
+    }
+
+    private var automaticUpdateChecks: Binding<Bool> {
+        Binding(
+            get: { UpdateService.shared.automaticallyChecksForUpdates },
+            set: { UpdateService.shared.automaticallyChecksForUpdates = $0 }
+        )
     }
 
     private var inputDeviceSelection: Binding<String> {
