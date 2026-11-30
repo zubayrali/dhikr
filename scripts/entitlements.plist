@@ -6,5 +6,13 @@
          of memory protections — CoreML runs fine under strict hardened runtime -->
     <key>com.apple.security.device.audio-input</key>
     <true/>
+    <!-- self-signed identities have NO team id, so hardened-runtime library
+         validation can never match the host and its embedded frameworks
+         ("mapping process and mapped file have different Team IDs" — dyld
+         abort at launch, macOS 27). With a real Developer ID both sides match
+         naturally and this can go; until then it is required for ANY embedded
+         framework to load. The rest of hardened runtime stays enforced. -->
+    <key>com.apple.security.cs.disable-library-validation</key>
+    <true/>
 </dict>
 </plist>
