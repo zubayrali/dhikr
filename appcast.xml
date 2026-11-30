@@ -6,6 +6,13 @@
     <description>Most recent updates to Dhikr.</description>
     <language>en</language>
     <item>
+      <title>0.2.3</title>
+      <pubDate>Mon, 30 Nov 2026 01:59:19 +0000</pubDate>
+      <sparkle:version>63</sparkle:version>
+      <sparkle:shortVersionString>0.2.3</sparkle:shortVersionString>
+      <enclosure url="https://github.com/zubayrali/dhikr/releases/download/v0.2.3/Dhikr-0.2.3.zip" sparkle:edSignature="FU0rQhgXVMbXNwbQ70MIjZUsQKRpIfcbdeq0iIC+e08awYuzjJnetxOVp4/D1fkRr6+xWeZ2QjfXIRLh3dOYBQ==" length="129793422" type="application/octet-stream"/>
+    </item>
+    <item>
       <title>0.2.2</title>
       <pubDate>Mon, 30 Nov 2026 01:49:07 +0000</pubDate>
       <sparkle:version>61</sparkle:version>
